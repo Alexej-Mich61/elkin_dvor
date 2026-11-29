@@ -53,6 +53,11 @@
   - `management/commands/send_order_emails.py` — отправка партии готовых
     писем (`--batch`, по умолчанию 20); запуск — `send_emails.bat` или
     планировщик ОС;
+  - `management/commands/backup_db.py` (этап 8) — резервная копия SQLite
+    без остановки сайта: Online Backup API (`sqlite3.Connection.backup`),
+    проверка `PRAGMA integrity_check`, сжатие gzip, ротация `--keep`
+    (по умолчанию 30) в `backups/`; логика — в функции `backup_sqlite`,
+    команда — тонкая обёртка; запуск — cron (пример в readme.md);
   - staff-страницы менеджера (этап 7) — `/orders/staff/orders/` и
     `/orders/staff/customers/`: списки с фильтрами/поиском/статистикой/
     пагинацией 50, модальные окна просмотра/редактирования/удаления, смена
@@ -63,10 +68,14 @@
     и т.д.); группа «Менеджер» — команда `ensure_manager_group`;
   - `forms.py` (`CheckoutForm` — имя/телефон/адрес обязательны, email и
     примечание необязательны, телефон: 10–15 цифр после нормализации;
+    honeypot-поле `website` против спам-ботов (этап 8): в шаблоне вынесено
+    за экран, заполненное — отказ в `clean()`;
     `OrderFilterForm` и `OrderEditForm` — staff-фильтр и правка контактного
     снимка/статуса, деньги и позиции не редактируются),
     `views.py` (`checkout` — одноразовый токен в сессии против повторного
-    submit, корзина чистится после commit; `order_confirmation` — доступ
+    submit, корзина чистится после commit, антиспам-лимит отправок с одного
+    IP через локальный кэш — `CHECKOUT_RATE_LIMIT`/`CHECKOUT_RATE_WINDOW`;
+    `order_confirmation` — доступ
     только к последнему заказу текущей сессии, URL без ID), `urls.py`,
     `admin.py` (заказы: фильтры по статусу и дате, поиск по номеру/имени/
     телефону/email/адресу, позиции инлайном readonly, снимок readonly,
@@ -122,11 +131,16 @@
 - `scripts/demo_promos.py` — ручной дозапуск демо-промокодов (идемпотентный, `get_or_create`).
 - `ROADMAP.md` — план разработки и статусы этапов.
 - `docs/architecture.md` — целевые архитектурные договорённости.
+- `docs/admin-guide.md` — инструкция администратора (этап 8): каталог,
+  промокоды, заказы, покупатели, пользователи, диагностика писем,
+  резервные копии и логи.
 - `.env` — `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`, параметры SMTP (`EMAIL_HOST`,
   `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`,
   `EMAIL_USE_SSL`, `EMAIL_TIMEOUT`, `DEFAULT_FROM_EMAIL`; шаблон — `.env.example`);
   в git не коммитится.
 - `db.sqlite3` — локальная БД, в git не коммитится.
+- `backups/` — резервные копии БД (`db-ГГГГММДД-ЧЧММСС.sqlite3.gz`, команда
+  `backup_db`, ротация 30); создаётся автоматически, в git не коммитится.
 - `send_emails.bat` — отправка очереди писем одним двойным кликом (этап 6);
   для регулярной отправки добавить в Планировщик заданий Windows.
 - `logs/mail.log` — лог отправки почты (UTF-8, ротация ежедневно, 14 копий);

@@ -3,16 +3,22 @@
 Покрываем: нормализацию и формат кода, границы периода действия и
 минимальной суммы, округление скидки и неотрицательный итог.
 """
+import gzip
 import io
 import logging
+import shutil
 import smtplib
+import sqlite3
+import tempfile
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.core import mail
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
@@ -24,6 +30,7 @@ from shop.models import Category, Product, ProductVariant
 
 from . import exports, staff_services
 from .emails import MAX_ATTEMPTS, queue_order_emails
+from .management.commands.backup_db import backup_sqlite
 from .forms import CheckoutForm, OrderEditForm, OrderFilterForm
 from .models import (
     Customer,
@@ -1743,3 +1750,153 @@ class HeaderAuthIconsTests(TestCase):
         # В меню есть ссылки на staff-страницы.
         self.assertContains(response, reverse("orders:staff_orders"))
         self.assertContains(response, reverse("orders:staff_customers"))
+
+
+class BackupDbTests(TestCase):
+    """Резервное копирование SQLite (этап 8): снимок, целостность, ротация."""
+
+    NUMBERS = [f"ЁД-2026-{i:06d}" for i in range(5)]
+
+    def _make_source_db(self, path):
+        conn = sqlite3.connect(path)
+        conn.execute("CREATE TABLE orders_demo (id INTEGER PRIMARY KEY, number TEXT)")
+        conn.executemany(
+            "INSERT INTO orders_demo (number) VALUES (?)", [(n,) for n in self.NUMBERS]
+        )
+        conn.commit()
+        conn.close()
+
+    def _read_numbers(self, db_file):
+        conn = sqlite3.connect(db_file)
+        try:
+            return [
+                row[0]
+                for row in conn.execute("SELECT number FROM orders_demo ORDER BY id")
+            ]
+        finally:
+            conn.close()
+
+    def test_backup_archive_restores_content(self):
+        # Архив распаковывается и содержит те же данные, что и исходная база.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            source = tmp / "db.sqlite3"
+            self._make_source_db(source)
+            archive = backup_sqlite(source, tmp / "backups")
+
+            restored = tmp / "restored.sqlite3"
+            with gzip.open(archive, "rb") as packed, open(restored, "wb") as raw:
+                shutil.copyfileobj(packed, raw)
+            self.assertEqual(self._read_numbers(restored), self.NUMBERS)
+
+    def test_backup_works_while_db_is_open_elsewhere(self):
+        # Имитация работающего Django: база открыта другим соединением.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            source = tmp / "db.sqlite3"
+            self._make_source_db(source)
+            holder = sqlite3.connect(source)
+            try:
+                archive = backup_sqlite(source, tmp / "backups")
+            finally:
+                holder.close()
+            self.assertTrue(archive.exists())
+
+    def test_rotation_keeps_latest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            source = tmp / "db.sqlite3"
+            self._make_source_db(source)
+            out = tmp / "backups"
+            out.mkdir()
+            old = [out / f"db-2020010{i}-000000.sqlite3.gz" for i in range(1, 4)]
+            for fake in old:
+                fake.write_bytes(b"old")
+
+            archive = backup_sqlite(source, out, keep=2)
+
+            remaining = sorted(p.name for p in out.glob("*.sqlite3.gz"))
+            self.assertEqual(len(remaining), 2)
+            self.assertIn(archive.name, remaining)
+            self.assertIn(old[-1].name, remaining)
+            self.assertFalse(old[0].exists())
+            self.assertFalse(old[1].exists())
+
+    def test_command_writes_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            source = tmp / "db.sqlite3"
+            self._make_source_db(source)
+            out = tmp / "backups"
+            with mock.patch.dict(
+                settings.DATABASES["default"], {"NAME": str(source)}
+            ):
+                call_command("backup_db", output_dir=str(out))
+            self.assertEqual(len(list(out.glob("db-*.sqlite3.gz"))), 1)
+
+
+class CheckoutSpamProtectionTests(TestCase):
+    """Антиспам формы заказа (этап 8): honeypot-поле и лимит отправок с IP.
+
+    Лимит проверяется с отдельных тестовых IP (X-Forwarded-For), чтобы
+    не трогать общий счётчик 127.0.0.1, из-под которого работают остальные
+    тесты оформления (счётчик живёт в локальном кэше процесса).
+    """
+
+    def setUp(self):
+        cache.clear()
+        self.category = Category.objects.create(name="Сосны")
+        self.product = Product.objects.create(
+            category=self.category, name="Сосна крымская"
+        )
+        self.variant = ProductVariant.objects.create(
+            product=self.product, size="1,5 м", price=Decimal("3900.00")
+        )
+        session = self.client.session
+        session["cart"] = {str(self.variant.pk): 1}
+        session.save()
+        # GET формы — выдача одноразового токена оформления.
+        self.client.get(reverse("orders:checkout"))
+
+    def _post(self, data=None, **extra):
+        payload = {
+            "ct": self.client.session.get("checkout_token") or "",
+            "name": "Мария",
+            "phone": "+7 (918) 123-45-67",
+            "email": "",
+            "address": "ул. Таганрогская, 140/4, кв. 12",
+            "note": "",
+            "consent": "on",
+        }
+        payload.update(data or {})
+        return self.client.post(reverse("orders:checkout"), data=payload, **extra)
+
+    def test_honeypot_field_rendered_hidden_from_people(self):
+        response = self.client.get(reverse("orders:checkout"))
+        self.assertContains(response, 'name="website"')
+        self.assertContains(response, 'aria-hidden="true"')
+        self.assertContains(response, 'tabindex="-1"')
+
+    def test_filled_honeypot_rejected_without_order(self):
+        response = self._post(data={"website": "http://spam.example"})
+        # Форма возвращается с нейтральной ошибкой, заказ не создаётся.
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Не удалось оформить заказ")
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_empty_honeypot_passes(self):
+        self._post(data={"website": ""})
+        self.assertEqual(Order.objects.count(), 1)
+
+    @override_settings(CHECKOUT_RATE_LIMIT=3)
+    def test_rate_limit_blocks_after_threshold(self):
+        ip = "203.0.113.10"
+        for _ in range(3):
+            self._post(data={"phone": "битый"}, HTTP_X_FORWARDED_FOR=ip)
+        # Четвёртая отправка за окно — отказ до проверки формы.
+        response = self._post(HTTP_X_FORWARDED_FOR=ip)
+        self.assertRedirects(response, reverse("orders:checkout"))
+        self.assertEqual(Order.objects.count(), 0)
+        # Другой IP не ограничен.
+        self._post(HTTP_X_FORWARDED_FOR="203.0.113.11")
+        self.assertEqual(Order.objects.count(), 1)

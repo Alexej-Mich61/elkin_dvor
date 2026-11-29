@@ -71,6 +71,16 @@
   `BooleanField consent` в `CheckoutForm` (без галочки заказ не создаётся), ссылка на
   политику ведёт на `/personal-data/`. Согласие — подтверждение формы, в `create_order`
   не передаётся (явный белый список полей в `orders/views.py`).
+- Антиспам формы заказа (этап 8): honeypot-поле `website` (в шаблоне за экраном,
+  не `display:none`; заполненное — отказ) + лимит отправок с одного IP
+  (`CHECKOUT_RATE_LIMIT`/`CHECKOUT_RATE_WINDOW` в settings, счётчик в локальном
+  кэше процесса; за proxy IP — из X-Forwarded-For). Реальным покупателям оба
+  барьера не видны.
+- Production-настройки безопасности (этап 8) живут в settings под `if not DEBUG`
+  и переопределяются через `.env`: `SECURE_SSL_REDIRECT`, `SESSION_COOKIE_SECURE`,
+  `CSRF_COOKIE_SECURE`, `SECURE_HSTS_*`, `SECURE_PROXY_SSL_HEADER`. Для проверки
+  production-режима локально по HTTP флаги secure-cookie/redirect выключают
+  через `.env`, а не правкой settings.
 - Основной контент и критичные формы строить на серверных шаблонах; HTMX использовать как улучшение, не как обязательное условие SEO.
 - Не добавлять Redis, Celery, отдельный API, приложение `users` и другие новые зависимости без отдельного обоснования.
 - Выполнять работу по одному этапу roadmap; не смешивать её с незапрошенным крупным рефакторингом.

@@ -49,6 +49,9 @@ NPM_BIN_PATH = os.getenv('NPM_BIN_PATH', 'npm.cmd' if os.name == 'nt' else 'npm'
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # WhiteNoise раздаёт статику в production (этап 8); в dev статику
+    # обслуживает runserver, middleware просто пропускает запросы.
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -100,6 +103,12 @@ LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "shop:home"
 LOGOUT_REDIRECT_URL = "shop:home"
 
+# Антиспам формы заказа (этап 8): не больше CHECKOUT_RATE_LIMIT отправок
+# формы за CHECKOUT_RATE_WINDOW секунд с одного IP. Счётчик — в локальном
+# кэше процесса (при нескольких worker'ах лимит умножается на их число).
+CHECKOUT_RATE_LIMIT = int(os.getenv("CHECKOUT_RATE_LIMIT", "30"))
+CHECKOUT_RATE_WINDOW = int(os.getenv("CHECKOUT_RATE_WINDOW", "3600"))
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
@@ -133,6 +142,35 @@ STATIC_ROOT = BASE_DIR / 'staticfiles' # Целевая папка collectstatic
 # Медиа: загружаемые файлы (изображения товаров и т.п.)
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+# Статика в production раздаёт WhiteNoise (этап 8): сжатие и кэш-заголовки,
+# отдельный веб-сервер только для статики не нужен. Manifest-хранилище
+# требует collectstatic, поэтому в dev — обычный storage staticfiles.
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": (
+            "django.contrib.staticfiles.storage.StaticFilesStorage"
+            if DEBUG
+            else "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        )
+    },
+}
+
+# Production-безопасность (этап 8): при DEBUG=False по умолчанию включаются
+# HTTPS-редирект, secure-cookie и HSTS. Каждый флаг переопределяется через
+# .env — например, для локальной проверки production-режима по HTTP.
+# За reverse-proxy (nginx) Django доверяет заголовку X-Forwarded-Proto.
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = os.getenv("SECURE_SSL_REDIRECT", "True") == "True"
+    SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "True") == "True"
+    CSRF_COOKIE_SECURE = os.getenv("CSRF_COOKIE_SECURE", "True") == "True"
+    SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", str(60 * 60 * 24 * 365)))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = (
+        os.getenv("SECURE_HSTS_INCLUDE_SUBDOMAINS", "True") == "True"
+    )
+    SECURE_HSTS_PRELOAD = os.getenv("SECURE_HSTS_PRELOAD", "False") == "True"
 
 
 # Email

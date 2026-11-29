@@ -17,6 +17,17 @@
                 {% csrf_token %}
                 <input type="hidden" name="ct" value="{{ checkout_token }}">
 
+                <!-- Honeypot-ловушка для спам-ботов (этап 8): поле вынесено
+                     за пределы экрана (не display:none — такие боты уже
+                     пропускают), люди его не видят и не заполняют. Сервер
+                     отклоняет отправку с заполненным полем. -->
+                <div style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;"
+                     aria-hidden="true">
+                    <label for="id_website">Не заполняйте это поле</label>
+                    <input type="text" id="id_website" name="website" maxlength="100"
+                           tabindex="-1" autocomplete="off">
+                </div>
+
                 {% if form.non_field_errors %}
                     <div class="mb-4 rounded-xl bg-error/10 px-4 py-3 text-sm font-semibold text-error">
                         {% for error in form.non_field_errors %}{{ error }}{% endfor %}

@@ -8,10 +8,13 @@
 2 (публичная главная, страницы категорий/товаров, SEO-основа),
 3 (сессионная корзина), 4 (промокоды и единый расчёт),
 5 (покупатели, оформление заказа, подтверждение, админка заказов),
-6 (почтовая очередь в БД, команда `send_order_emails`, логи отправки) и
+6 (почтовая очередь в БД, команда `send_order_emails`, логи отправки),
 7 (работа менеджеров: staff-страницы «Заказы» и «Клиентская база», права
-группы «Менеджер», Excel-экспорт, вход сотрудников).
-Следующий — этап 8 (итоговая проверка, эксплуатация и публикация).
+группы «Менеджер», Excel-экспорт, вход сотрудников) и
+8 (итоговая проверка и эксплуатация: полный сценарий, антиспам формы
+заказа, production-настройки, резервное копирование `backup_db`,
+инструкция администратора). Проект готов к публикации на Linux-сервере
+(gunicorn + whitenoise + nginx; развёртывание — readme.md).
 
 ## Документация
 Перед началом этапа читать `ROADMAP.md` и `docs/architecture.md`. Не считать описанную там целевую функциональность уже реализованной.
@@ -23,6 +26,7 @@
 - [docs/routes.md](docs/routes.md) — URL-маршруты сайта.
 - [docs/conventions.md](docs/conventions.md) — договорённости кода: стили и палитра, почта, HTMX/Alpine, staff-страницы, именование.
 - [docs/pitfalls.md](docs/pitfalls.md) — особенности и грабли окружения и инструментов.
+- [docs/admin-guide.md](docs/admin-guide.md) — инструкция администратора: каталог, промокоды, заказы, пользователи, почта, резервные копии, логи.
 
 Правила поддержания документов: план изменился → `ROADMAP.md`; архитектурные
 решения → `docs/architecture.md`; структура, маршруты, модели, договорённости →
@@ -34,6 +38,8 @@ Python 3.14 · Django 6.1.2 · SQLite · django-tailwind 4.6 (Tailwind CSS 4 + d
 python-dotenv · Pillow (обязателен для `ImageField`) · openpyxl 3.1 (Excel-экспорт,
 этап 7) · Alpine.js и HTMX (CDN, подключены в `templates/base.html`).
 django-browser-reload — только при `DEBUG=True`.
+Production (Linux): gunicorn (WSGI) + whitenoise (статика из `STATIC_ROOT`,
+manifest-хранилище при `DEBUG=False`); TLS и раздача `media/` — на nginx.
 
 ## Команды (Windows, venv в ./venv)
 ```bash
@@ -65,8 +71,17 @@ send_emails.bat                                          # то же для Wind
 # с параметром --no-pause, чтобы окно не ждало нажатия клавиши, например раз в минуту)
 # или cron на Linux; параллельные запуски безопасны.
 
+# резервная копия SQLite (этап 8): онлайн-снимок без остановки сайта,
+# integrity_check, gzip, ротация (--keep, по умолчанию 30) в backups/
+venv/Scripts/python.exe manage.py backup_db
+# регулярный запуск — cron на сервере (пример в readme.md); восстановление —
+# по docs/admin-guide.md.
+
 # проверки; отдельного линтера НЕТ, используем системные чеки Django
 venv/Scripts/python.exe manage.py check
+# production-проверки (этап 8): с боевыми env (DEBUG=False, ALLOWED_HOSTS, сильный
+# SECRET_KEY); остаётся сознательное предупреждение W021 (HSTS-preload не включён)
+DEBUG=False ALLOWED_HOSTS=example.com venv/Scripts/python.exe manage.py check --deploy
 ```
 Завершение `tailwind start` — Ctrl+C. Нужен Node.js.
 

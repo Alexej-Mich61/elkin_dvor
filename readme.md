@@ -41,6 +41,40 @@
 (двойной клик по файлу — разовая отправка, окно остаётся открытым для проверки;
 для задания Планировщика добавьте параметр `--no-pause`).
 
+## Резервное копирование (production, Linux)
+
+Команда `manage.py backup_db` снимает согласованную копию базы **без
+остановки сайта** (Online Backup API SQLite), проверяет целостность,
+сжимает gzip и складывает в `backups/` (хранятся последние 30 архивов).
+Задание cron — два раза в день:
+
+```cron
+17 6,18 * * * cd /var/www/elki && /var/www/elki/venv/bin/python manage.py backup_db >> /var/www/elki/logs/backup_cron.log 2>&1
+```
+
+Копии лежат на том же сервере; выгрузка на S3 настраивается отдельно позже.
+Восстановление из копии и работа с `media/` — в docs/admin-guide.md.
+
+## Развёртывание на Linux (кратко)
+
+1. Python 3.12+, `venv`, `pip install -r requirements.txt` (все пакеты
+   кроссплатформенны; gunicorn — Unix-only, на Windows не запускается).
+2. `.env`: сильный `SECRET_KEY`, `DEBUG=False`, боевые `ALLOWED_HOSTS`,
+   SMTP. При `DEBUG=False` сами включаются HTTPS-редирект, secure-cookie
+   и HSTS (отключаются переменными из `.env.example`).
+3. `venv/bin/python manage.py migrate && venv/bin/python manage.py collectstatic`
+   (собранный CSS уже в git — Node.js не нужен).
+4. Запуск: `venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8000`
+   (юнит systemd). Статику раздаёт whitenoise; `media/` и TLS — nginx
+   (`proxy_pass` на gunicorn + заголовок `X-Forwarded-Proto https`).
+5. Cron — по разделам выше (письма, бэкап). Логи `logs/mail_cron.log` и
+   `logs/backup_cron.log` ротируйте logrotate, например:
+   ```
+   /var/www/elki/logs/*_cron.log { weekly; rotate 8; missingok; notifempty }
+   ```
+6. Проверка: `DEBUG=False ALLOWED_HOSTS=ваш.домен venv/bin/python manage.py check --deploy`
+   (допустимо одно предупреждение W021 — HSTS-preload сознательно не включён).
+
 ## Запуск сервера для ручной проверки (PyCharm)
 
 **Способ 1 — терминал PyCharm (Alt+F12):**

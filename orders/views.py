@@ -11,7 +11,9 @@ import json
 import logging
 import secrets
 
+from django.conf import settings
 from django.contrib import messages
+from django.core.cache import cache
 from django.shortcuts import redirect, render
 from django.utils import timezone
 
@@ -31,12 +33,58 @@ CHECKOUT_TOKEN_SESSION_KEY = "checkout_token"
 LAST_ORDER_SESSION_KEY = "last_order_id"
 
 
+def _client_ip(request):
+    """IP посетителя для антиспам-лимита. За reverse-proxy (nginx) реальный
+    адрес приходит в X-Forwarded-For — берём первый адрес из списка."""
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.META.get("REMOTE_ADDR", "")
+
+
+def _checkout_rate_limited(request):
+    """Простая защита формы заказа от спам-рассылки (этап 8): не больше
+    CHECKOUT_RATE_LIMIT отправок формы за CHECKOUT_RATE_WINDOW секунд
+    с одного IP (второй барьер после honeypot-поля в форме).
+
+    Счётчик — в локальном кэше процесса: при нескольких worker'ах лимит
+    фактически умножается на их число, для MVP это приемлемо
+    (docs/architecture.md §14)."""
+    ip = _client_ip(request)
+    if not ip:
+        return False
+    key = f"checkout-rate:{ip}"
+    attempts = cache.get(key)
+    if attempts is None:
+        cache.set(key, 1, settings.CHECKOUT_RATE_WINDOW)
+        return False
+    if attempts >= settings.CHECKOUT_RATE_LIMIT:
+        return True
+    try:
+        cache.incr(key)
+    except ValueError:
+        # Ключ истёк между get и incr — начинаем окно заново.
+        cache.set(key, 1, settings.CHECKOUT_RATE_WINDOW)
+    return False
+
+
 def checkout(request):
     """Форма оформления. Пустую или полностью недоступную корзину оформить нельзя."""
     cart = Cart(request.session)
     contents = cart.contents()
 
     if request.method == "POST":
+        if _checkout_rate_limited(request):
+            logger.warning(
+                "Оформление заказа: превышен лимит отправок формы с одного IP "
+                "(антиспам)."
+            )
+            messages.error(
+                request,
+                "Слишком много попыток подряд. Пожалуйста, подождите немного "
+                "или позвоните нам — оформим заказ по телефону.",
+            )
+            return redirect("orders:checkout")
         form = CheckoutForm(request.POST)
         # Токен выдаётся на GET формы; после успешного заказа сгорает.
         token = request.session.get(CHECKOUT_TOKEN_SESSION_KEY)

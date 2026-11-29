@@ -79,6 +79,25 @@ class CheckoutForm(forms.Form):
             "на обработку персональных данных."
         },
     )
+    website = forms.CharField(
+        # Honeypot-ловушка для спам-ботов (этап 8): в шаблоне поле вынесено
+        # за пределы экрана, люди его не видят и не заполняют; боты,
+        # заполняющие все поля подряд, выдают себя. Проверка — в clean().
+        label="Ваш сайт",
+        required=False,
+        max_length=100,
+    )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("website"):
+            # Отправку с заполненной ловушкой отклоняем как спам; сообщение
+            # нарочно нейтральное, без намёка на механизм защиты.
+            raise forms.ValidationError(
+                "Не удалось оформить заказ. Попробуйте ещё раз "
+                "или позвоните нам — оформим заказ по телефону."
+            )
+        return cleaned_data
 
     def clean_phone(self):
         phone = self.cleaned_data["phone"].strip()
