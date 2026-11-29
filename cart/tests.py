@@ -542,3 +542,50 @@ class CartPromoViewTests(CartTestCase):
         self.assertRedirects(response, reverse("cart:detail"))
         response = self.client.get(reverse("cart:promo_remove"))
         self.assertRedirects(response, reverse("cart:detail"))
+
+
+class CartFlowLoggingTests(CartTestCase):
+    """Логирование процесса заказа: logger «orders.flow» фиксирует
+    действия с корзиной и отказы (файл logs/order.log по настройкам)."""
+
+    def test_add_to_cart_logged_with_total(self):
+        with self.assertLogs("orders.flow", level="INFO") as captured:
+            self.client.post(
+                reverse("cart:add"),
+                {"variant_id": self.variant.pk, "quantity": 2},
+            )
+        messages = [r.getMessage() for r in captured.records]
+        self.assertTrue(any("В корзину добавлен товар" in m for m in messages))
+        self.assertTrue(any("стало 2 шт." in m for m in messages))
+
+    def test_invalid_add_logged_as_warning(self):
+        with self.assertLogs("orders.flow", level="WARNING") as captured:
+            self.client.post(reverse("cart:add"), {"variant_id": 999, "quantity": 1})
+        self.assertTrue(
+            any("Добавление в корзину отклонено" in r.getMessage() for r in captured.records)
+        )
+
+    def test_tampered_session_entries_logged_as_warning(self):
+        session = self.client.session
+        session["cart"] = {"abc": "x", "8": 2}
+        session.save()
+        with self.assertLogs("orders.flow", level="WARNING") as captured:
+            self.client.get(reverse("cart:detail"))
+        self.assertTrue(
+            any("битые записи сессии" in r.getMessage() for r in captured.records)
+        )
+
+    def test_promo_apply_and_reject_logged(self):
+        PromoCode.objects.create(
+            code="ЕЛКА10", discount_type=PromoCode.DISCOUNT_PERCENT,
+            discount_value=Decimal("10"),
+        )
+        session = self.client.session
+        session["cart"] = {str(self.variant.pk): 2}
+        session.save()
+        with self.assertLogs("orders.flow", level="INFO") as captured:
+            self.client.post(reverse("cart:promo_apply"), {"code": "елка10"})
+            self.client.post(reverse("cart:promo_apply"), {"code": "NOPE2026"})
+        messages = [r.getMessage() for r in captured.records]
+        self.assertTrue(any("Промокод ЕЛКА10 применён" in m for m in messages))
+        self.assertTrue(any("Промокод не применён" in m for m in messages))

@@ -4,8 +4,11 @@ Views тонкие: проверка корзины и формы, вызов с
 очистка корзины после успешного commit и редиректы. Повторный submit
 гасится сочетанием POST/Redirect/GET, очистки корзины после commit
 и одноразового checkout-token в сессии (см. docs/architecture.md §9).
+Ход оформления логируется logger'ом «orders.flow» (файл logs/order.log)
+без персональных данных: фиксируем события, суммы и номер заказа.
 """
 import json
+import logging
 import secrets
 
 from django.contrib import messages
@@ -18,6 +21,8 @@ from shop.context_processors import contacts as shop_contacts
 from .forms import CheckoutForm
 from .models import Order
 from .services import CheckoutError, create_order
+
+logger = logging.getLogger("orders.flow")
 
 # Одноразовый токен оформления: защита от повторного submit формы.
 CHECKOUT_TOKEN_SESSION_KEY = "checkout_token"
@@ -37,9 +42,16 @@ def checkout(request):
         token = request.session.get(CHECKOUT_TOKEN_SESSION_KEY)
         token_ok = bool(token) and token == request.POST.get("ct")
         if not contents.available_lines:
+            logger.warning(
+                "Оформление заказа: попытка оформить пустую или недоступную корзину."
+            )
             messages.error(request, "В корзине нет товаров, доступных для заказа.")
             return redirect("cart:detail")
         if not token_ok:
+            logger.warning(
+                "Оформление заказа: неверный или отсутствующий токен формы "
+                "(устаревшая форма или повторный submit)."
+            )
             messages.error(
                 request, "Форма оформления устарела — попробуйте отправить ещё раз."
             )
@@ -57,21 +69,43 @@ def checkout(request):
                         for key in ("name", "phone", "email", "address", "note")
                     },
                 )
-            except CheckoutError:
+            except CheckoutError as exc:
+                logger.warning("Оформление заказа отклонено: %s", exc)
                 messages.error(
                     request, "В корзине нет товаров, доступных для заказа."
                 )
                 return redirect("cart:detail")
+            except Exception:
+                # Неожиданный сбой (БД, шаблоны писем и т.п.): фиксируем в логе
+                # процесса заказа — стандартный обработчик 500 его не сохраняет
+                # в файл (в production консольный handler Django отключён).
+                logger.exception(
+                    "Ошибка при создании заказа (позиций в корзине: %s).",
+                    len(cart.items),
+                )
+                raise
 
             # Корзину чистим только после успешного commit транзакции.
             cart.clear()
             request.session.pop(CHECKOUT_TOKEN_SESSION_KEY, None)
             request.session[LAST_ORDER_SESSION_KEY] = order.pk
+            logger.info(
+                "Создан заказ %s (покупатель #%s): позиций %s, подытог %s, "
+                "скидка %s, итог %s, промокод: %s.",
+                order.number,
+                order.customer_id,
+                order.items.count(),
+                order.subtotal,
+                order.discount,
+                order.total,
+                order.promo_code or "нет",
+            )
             messages.success(
                 request, f"Заказ {order.number} оформлен. Спасибо за покупку!"
             )
             return redirect("orders:confirmation")
 
+        logger.info("Оформление заказа: форма не прошла валидацию: %s", form.errors)
         # Ошибки валидации: форма вернётся с данными и пояснениями у полей.
         return render(
             request,

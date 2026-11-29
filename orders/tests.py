@@ -4,6 +4,7 @@
 минимальной суммы, округление скидки и неотрицательный итог.
 """
 import io
+import logging
 import smtplib
 from datetime import timedelta
 from decimal import Decimal
@@ -572,6 +573,101 @@ class CheckoutViewTests(TestCase):
         other = Client()
         response = other.get(reverse("orders:confirmation"))
         self.assertRedirects(response, reverse("shop:home"))
+
+
+class CheckoutFlowLoggingTests(TestCase):
+    """Логирование процесса заказа: logger «orders.flow» фиксирует создание
+    заказа, отказы и неожиданные ошибки (файл logs/order.log по настройкам).
+    Личные данные покупателя в лог не попадают."""
+
+    def setUp(self):
+        self.category = Category.objects.create(name="Сосны")
+        self.product = Product.objects.create(category=self.category, name="Сосна крымская")
+        self.variant = ProductVariant.objects.create(
+            product=self.product, size="1,5 м", price=Decimal("3900.00")
+        )
+
+    def add_to_session_cart(self, quantity=2):
+        session = self.client.session
+        session["cart"] = {str(self.variant.pk): quantity}
+        session.save()
+
+    def open_checkout(self):
+        return self.client.get(reverse("orders:checkout"))
+
+    def post_checkout(self, data=None):
+        payload = {
+            "ct": self.client.session.get("checkout_token") or "",
+            "name": "Мария",
+            "phone": "+7 (918) 123-45-67",
+            "email": "",
+            "address": "ул. Таганрогская, 140/4, кв. 12",
+            "note": "",
+            "consent": "on",
+        }
+        payload.update(data or {})
+        return self.client.post(reverse("orders:checkout"), data=payload)
+
+    def test_successful_order_logged_with_number_and_amounts(self):
+        self.add_to_session_cart()
+        self.open_checkout()
+        with self.assertLogs("orders.flow", level="INFO") as captured:
+            response = self.post_checkout()
+        self.assertRedirects(response, reverse("orders:confirmation"))
+        order = Order.objects.get()
+        self.assertTrue(
+            any(
+                "Создан заказ" in record.getMessage() and order.number in record.getMessage()
+                for record in captured.records
+            )
+        )
+        # Персональные данные в лог процесса заказа не пишутся.
+        log_text = "\n".join(record.getMessage() for record in captured.records)
+        self.assertNotIn(order.name, log_text)
+        self.assertNotIn(order.phone, log_text)
+        self.assertNotIn(order.address, log_text)
+
+    def test_stale_token_logged_as_warning(self):
+        self.add_to_session_cart()
+        self.open_checkout()
+        with self.assertLogs("orders.flow", level="WARNING") as captured:
+            response = self.post_checkout({"ct": "чужой-токен"})
+        self.assertRedirects(response, reverse("orders:checkout"))
+        self.assertTrue(any("токен" in r.getMessage() for r in captured.records))
+
+    def test_empty_cart_post_logged_as_warning(self):
+        with self.assertLogs("orders.flow", level="WARNING") as captured:
+            response = self.post_checkout()
+        self.assertRedirects(response, reverse("cart:detail"))
+        self.assertTrue(
+            any("пустую или недоступную корзину" in r.getMessage() for r in captured.records)
+        )
+
+    def test_checkout_error_logged_as_warning(self):
+        self.add_to_session_cart()
+        self.open_checkout()
+        with mock.patch(
+            "orders.views.create_order",
+            side_effect=CheckoutError("В корзине нет товаров, доступных для заказа."),
+        ):
+            with self.assertLogs("orders.flow", level="WARNING") as captured:
+                response = self.post_checkout()
+        self.assertRedirects(response, reverse("cart:detail"))
+        self.assertTrue(any("отклонено" in r.getMessage() for r in captured.records))
+
+    def test_unexpected_error_logged_with_traceback_and_reraised(self):
+        self.add_to_session_cart()
+        self.open_checkout()
+        with mock.patch("orders.views.create_order", side_effect=RuntimeError("boom")):
+            with self.assertLogs("orders.flow", level="ERROR") as captured:
+                with self.assertRaises(RuntimeError):
+                    self.post_checkout()
+        error_records = [r for r in captured.records if r.levelno >= logging.ERROR]
+        self.assertTrue(
+            any("Ошибка при создании заказа" in r.getMessage() for r in error_records)
+        )
+        # logger.exception оставляет traceback в записи.
+        self.assertTrue(any(r.exc_info is not None for r in error_records))
 
 
 class OrderAdminTests(TestCase):

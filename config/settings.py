@@ -175,8 +175,11 @@ MAILERS = {"default": _default_mailer}
 # Отправитель исходящих писем (по умолчанию — адрес, реальный задаётся в .env).
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "no-reply@elkin-dvor.ru")
 
-# Логирование отправки почты: отдельный файл + консоль, и в dev, и в prod.
-# Обработчика писем крутит планировщик ОС (например, send_emails.bat).
+# Логи в файлы + консоль, и в dev, и в prod: отправка почты (mail.log) и
+# процесс заказа — корзина, оформление, создание заказа (order.log).
+# Ротация ежесуточно в полночь: прошлые дни получают суффикс .ГГГГ-ММ-ДД,
+# текущий день пишется в файл без суффикса. Обработчик писем крутит
+# планировщик ОС (например, send_emails.bat).
 LOGS_DIR = BASE_DIR / "logs"
 LOGS_DIR.mkdir(exist_ok=True)
 
@@ -185,6 +188,10 @@ LOGGING = {
     "disable_existing_loggers": False,
     "formatters": {
         "mail": {
+            "format": "[{asctime}] {levelname}: {message}",
+            "style": "{",
+        },
+        "flow": {
             "format": "[{asctime}] {levelname}: {message}",
             "style": "{",
         },
@@ -202,12 +209,32 @@ LOGGING = {
             "encoding": "utf-8",
             "formatter": "mail",
         },
+        "flow_console": {
+            "class": "logging.StreamHandler",
+            "formatter": "flow",
+        },
+        "flow_file": {
+            "class": "logging.handlers.TimedRotatingFileHandler",
+            "filename": LOGS_DIR / "order.log",
+            "when": "midnight",
+            "backupCount": 30,
+            "encoding": "utf-8",
+            "formatter": "flow",
+        },
     },
     "loggers": {
         # Logger почтовой очереди (orders/emails.py): результат постановки
         # в очередь и отправки писем. Без секретов и тел писем.
         "orders.mail": {
             "handlers": ["mail_console", "mail_file"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        # Logger процесса заказа (cart/views.py, orders/views.py): добавление
+        # и изменение корзины, оформление, создание заказа, отказы и ошибки.
+        # Без персональных данных: имя/телефон/адрес/email в лог не пишем.
+        "orders.flow": {
+            "handlers": ["flow_console", "flow_file"],
             "level": "INFO",
             "propagate": False,
         },

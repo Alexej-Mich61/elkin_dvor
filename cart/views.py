@@ -2,8 +2,11 @@
 
 Логика изменения сессии живёт в сервисе; здесь — формы, CSRF (через
 {% csrf_token %} в шаблонах), выбор полного шаблона или HTMX-partial
-и редиректы POST/Redirect/GET для запросов без HTMX.
+и редиректы POST/Redirect/GET для запросов без HTMX. Все действия
+логируются logger'ом «orders.flow» (файл logs/order.log).
 """
+import logging
+
 from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.template.response import TemplateResponse
@@ -12,6 +15,8 @@ from shop.models import ProductVariant
 
 from .forms import AddToCartForm, PromoCodeForm
 from .services import Cart, quantity_limit
+
+logger = logging.getLogger("orders.flow")
 
 HX_REQUEST_HEADER = "HX-Request"
 
@@ -54,6 +59,11 @@ def add_to_cart(request):
     cart = Cart(request.session)
 
     if not form.is_valid():
+        logger.warning(
+            "Добавление в корзину отклонено (вариант %s): %s",
+            request.POST.get("variant_id"),
+            form.errors,
+        )
         if _is_htmx(request):
             return TemplateResponse(
                 request,
@@ -69,6 +79,15 @@ def add_to_cart(request):
     # Сервис обрезает количество до остатка — сообщаем об этом в интерфейсе.
     clamped = cart.items.get(variant.pk, 0) + requested > limit
     total = cart.add(variant, requested)
+    logger.info(
+        "В корзину добавлен товар: %s (вариант #%s), запрошено %s шт., "
+        "в корзине стало %s шт.%s",
+        variant,
+        variant.pk,
+        requested,
+        total,
+        " Количество обрезано до доступного остатка." if clamped else "",
+    )
 
     if _is_htmx(request):
         context = {
@@ -99,14 +118,31 @@ def update_cart_item(request, variant_id):
     except (TypeError, ValueError):
         # Нечисловое количество (подделанный запрос): корзину не трогаем.
         quantity = None
+        logger.warning(
+            "Изменение корзины: некорректное количество %r для варианта #%s, "
+            "корзина не изменена.",
+            raw_quantity,
+            variant_id,
+        )
 
     if quantity is not None:
         variant = ProductVariant.objects.filter(pk=variant_id).first()
         if variant is None:
             # Вариант исчез из каталога — убираем позицию целиком.
             cart.remove(variant_id)
+            logger.info(
+                "Вариант #%s исчез из каталога — позиция убрана из корзины.",
+                variant_id,
+            )
         else:
-            cart.set_quantity(variant_id, min(quantity, quantity_limit(variant)))
+            new_quantity = min(quantity, quantity_limit(variant))
+            cart.set_quantity(variant_id, new_quantity)
+            logger.info(
+                "Количество варианта #%s (%s) в корзине установлено: %s шт.",
+                variant_id,
+                variant,
+                new_quantity,
+            )
 
     if _is_htmx(request):
         return _contents_response(request, cart)
@@ -119,6 +155,7 @@ def remove_cart_item(request, variant_id):
     cart = Cart(request.session)
     if request.method == "POST":
         cart.remove(variant_id)
+        logger.info("Позиция варианта #%s убрана из корзины.", variant_id)
 
     if _is_htmx(request):
         return _contents_response(request, cart)
@@ -130,6 +167,7 @@ def clear_cart(request):
     cart = Cart(request.session)
     if request.method == "POST":
         cart.clear()
+        logger.info("Корзина полностью очищена.")
 
     if _is_htmx(request):
         return _contents_response(request, cart)
@@ -155,11 +193,13 @@ def apply_promo(request):
         promo, error = None, form.errors["code"][0]
 
     if error is None:
+        logger.info("Промокод %s применён к корзине.", promo.code)
         if _is_htmx(request):
             return _contents_response(request, cart)
         messages.success(request, f"Промокод {promo.code} применён.")
         return redirect("cart:detail")
 
+    logger.info("Промокод не применён: %s", error)
     if _is_htmx(request):
         return _contents_response(
             request, cart, status=422, extra={"promo_form": form, "promo_error": error}
@@ -173,8 +213,10 @@ def remove_promo(request):
     cart = Cart(request.session)
     if request.method == "POST":
         removed = cart.clear_promo()
-        if removed and not _is_htmx(request):
-            messages.info(request, "Промокод убран из корзины.")
+        if removed:
+            logger.info("Промокод убран из корзины.")
+            if not _is_htmx(request):
+                messages.info(request, "Промокод убран из корзины.")
 
     if _is_htmx(request):
         return _contents_response(request, cart)

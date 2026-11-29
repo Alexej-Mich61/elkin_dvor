@@ -8,13 +8,17 @@
 
 Здесь же живут все операции изменения корзины; views (views.py) отвечают
 только за HTTP: формы, шаблоны, редиректы и выбор partial для HTMX.
+Ход процесса заказа логируется logger'ом «orders.flow» (настройка в settings).
 """
+import logging
 from dataclasses import dataclass
 from decimal import Decimal
 
 from orders.models import PROMO_CODE_PATTERN, PromoCode, normalize_promo_code
 from orders.services import Totals, calculate_totals
 from shop.models import ProductVariant
+
+logger = logging.getLogger("orders.flow")
 
 CART_SESSION_KEY = "cart"
 # В сессии — только нормализованный код, не рассчитанная скидка.
@@ -112,16 +116,24 @@ class Cart:
         """Разбирает сессионное содержимое и отсекает битые записи.
 
         Сессию можно править руками, поэтому формату доверять нельзя:
-        оставляем только положительные целые ID и количества."""
+        оставляем только положительные целые ID и количества.
+        Отброшенное попадает в лог — это признак поддельного запроса или
+        устаревшего формата сессии."""
         items = {}
+        dropped = []
         if isinstance(raw, dict):
             for key, value in raw.items():
                 try:
                     variant_id, quantity = int(key), int(value)
                 except (TypeError, ValueError):
+                    dropped.append((key, value))
                     continue
                 if variant_id > 0 and quantity > 0:
                     items[variant_id] = quantity
+                else:
+                    dropped.append((key, value))
+        if dropped:
+            logger.warning("Корзина: отброшены битые записи сессии: %s", dropped)
         return items
 
     def _save(self):

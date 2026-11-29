@@ -18,6 +18,7 @@
 менеджеру) — orders.emails.queue_order_emails. SMTP в транзакции нет.
 См. docs/architecture.md §6–7, §9–10.
 """
+import logging
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -33,6 +34,8 @@ from .models import (
     build_order_number,
     normalize_phone,
 )
+
+logger = logging.getLogger("orders.flow")
 
 MONEY_QUANT = Decimal("0.01")
 
@@ -147,6 +150,7 @@ def create_order(*, lines, promo_code, name, phone, email, address, note, now=No
 
     # Повторная проверка активности: неактивные/удалённые позиции не оформляются.
     available = []
+    skipped = []
     for variant_id, quantity in lines:
         variant = variants.get(variant_id)
         if (
@@ -156,8 +160,15 @@ def create_order(*, lines, promo_code, name, phone, email, address, note, now=No
             or not variant.product.category.is_active
             or quantity <= 0
         ):
+            skipped.append(variant_id)
             continue
         available.append((variant, min(quantity, _quantity_limit(variant))))
+
+    if skipped:
+        logger.info(
+            "При оформлении заказа пропущены недоступные позиции (варианты): %s",
+            skipped,
+        )
 
     if not available:
         raise CheckoutError("В корзине нет товаров, доступных для заказа.")
