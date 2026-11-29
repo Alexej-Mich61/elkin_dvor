@@ -61,8 +61,9 @@ venv/Scripts/python.exe manage.py ensure_manager_group
 # почтовая очередь (этап 6): однократная отправка готовых писем
 venv/Scripts/python.exe manage.py send_order_emails     # до 20 писем; --batch N
 send_emails.bat                                          # то же для Windows (двойной клик)
-# регулярный запуск — через Планировщик заданий Windows (задание на send_emails.bat,
-# например раз в минуту) или cron на Linux; параллельные запуски безопасны.
+# регулярный запуск — через Планировщик заданий Windows (задание на send_emails.bat
+# с параметром --no-pause, чтобы окно не ждало нажатия клавиши, например раз в минуту)
+# или cron на Linux; параллельные запуски безопасны.
 
 # проверки; отдельного линтера НЕТ, используем системные чеки Django
 venv/Scripts/python.exe manage.py check
