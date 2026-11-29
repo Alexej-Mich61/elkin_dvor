@@ -202,6 +202,10 @@
                         {% include 'includes/icon.html' with icon='max-solid' class_name='w-9 h-9' %}
                     </a>
                 </div>
+                <a href="mailto:{{ SHOP_EMAIL }}"
+                   class="text-sm font-semibold text-cream/80 transition hover:text-cream sm:text-base">
+                    {{ SHOP_EMAIL }}
+                </a>
                 <!-- Адрес разбит на две строки; дублирует SHOP_ADDRESS
                      в shop/context_processors.py -->
                 <address class="text-sm font-semibold not-italic text-cream/80 sm:text-base">

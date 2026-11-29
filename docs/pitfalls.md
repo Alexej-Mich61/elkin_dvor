@@ -41,9 +41,8 @@
   `manage.py shell -c "exec(compile(open('scripts/x.py', encoding='utf-8').read(), 'x.py', 'exec'))"`.
 - Нормализация промокода — только trim + верхний регистр: «Ё» и «Е» считаются
   разными символами, код «ЁЛКА10» не совпадёт с «ЕЛКА10».
-- Контакты (телефон, Telegram/MAX, адрес) живут в константе `SHOP_CONTACTS`
-  в `shop/context_processors.py` (её же используют письма из `orders/emails.py`);
-  ссылки Telegram и MAX (`SHOP_MAX_URL`) — заглушки, заменить на реальные.
+- Контакты (телефон, Telegram/MAX, e-mail, адрес) живут в константе `SHOP_CONTACTS`
+  в `shop/context_processors.py` (её же используют письма из `orders/emails.py`).
 - `send_emails.bat` включает `chcp 65001` и `PYTHONUTF8=1`: без этого console
   backend может упасть с `[Errno 22] Invalid argument` при выводе кириллицы
   в чужую консоль/лог планировщика — письмо тогда уйдёт в повтор, а не в sent.
