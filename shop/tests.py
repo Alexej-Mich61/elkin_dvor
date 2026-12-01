@@ -200,6 +200,12 @@ class PublicCatalogTests(TestCase):
         self.assertContains(response, "популярные дополнения")
         self.assertContains(response, "Подставка малая")
 
+    def test_home_carousels_have_autoscroll(self):
+        # Карусели товаров главной подключены к Alpine-компоненту автопрокрутки.
+        response = self.client.get(reverse("shop:home"))
+        self.assertContains(response, 'x-data="productCarousel"')
+        self.assertContains(response, "js/product_carousel.js")
+
     def test_category_page_by_slug(self):
         response = self.client.get(
             reverse("shop:category", kwargs={"category_slug": self.category.slug})
@@ -304,6 +310,59 @@ class PublicCatalogTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Sitemap:")
         self.assertContains(response, "/admin/", html=False)
+
+
+class CatalogMenuTests(TestCase):
+    """Выпадающее меню «Каталог» в шапке: категории и товары на каждой странице."""
+
+    def setUp(self):
+        self.category = Category.objects.create(name="Сосны")
+        self.product = Product.objects.create(
+            category=self.category, name="Сосна обыкновенная"
+        )
+        ProductVariant.objects.create(
+            product=self.product, size="1,5 м", price=Decimal("3900.00")
+        )
+
+    def test_menu_in_header_on_any_page(self):
+        # Меню наполняется context processor'ом, поэтому проверяем страницу
+        # без каталога — ссылки на неё попадают только из шапки.
+        response = self.client.get(reverse("shop:privacy"))
+
+        self.assertContains(response, 'id="catalog-menu"')
+        self.assertContains(
+            response,
+            reverse("shop:category", kwargs={"category_slug": self.category.slug}),
+        )
+        self.assertContains(
+            response,
+            reverse(
+                "shop:product",
+                kwargs={
+                    "category_slug": self.category.slug,
+                    "product_slug": self.product.slug,
+                },
+            ),
+        )
+
+    def test_menu_hides_inactive_and_empty(self):
+        # Категория без товаров, неактивная категория и товар без активных
+        # вариантов в меню не попадают — как и в каталог на главной.
+        Category.objects.create(name="Пустышки")
+        hidden = Category.objects.create(name="Архивные", is_active=False)
+        Product.objects.create(category=hidden, name="Товар архива")
+        no_variant = Product.objects.create(
+            category=self.category, name="Сосна без вариантов"
+        )
+        ProductVariant.objects.create(
+            product=no_variant, size="1 м", price=Decimal("100.00"), is_active=False
+        )
+
+        response = self.client.get(reverse("shop:privacy"))
+
+        self.assertNotContains(response, "Пустышки")
+        self.assertNotContains(response, "Архивные")
+        self.assertNotContains(response, "Сосна без вариантов")
 
 
 class LegalPagesTests(TestCase):

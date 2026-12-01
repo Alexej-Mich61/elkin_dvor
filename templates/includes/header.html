@@ -2,12 +2,62 @@
 <!-- Sticky на обёртке, а не на <header>: «липнуть» можно только в пределах
      родителя, а родитель header — эта обёртка; ей родитель — body на всю
      высоту страницы. -->
-<div x-data="{ drawerOpen: false }" @keydown.escape.window="drawerOpen = false" class="sticky top-0 z-40">
+<div x-data="{ drawerOpen: false, catalogOpen: false }" @keydown.escape.window="drawerOpen = false; catalogOpen = false" class="sticky top-0 z-40">
     <header class="bg-pine-deep text-cream">
         <div class="container mx-auto px-4 flex items-center justify-between gap-4 py-2.5 sm:py-3">
-            <a href="{% url 'shop:home' %}" class="flex shrink-0 items-center" aria-label="Ёлкин двор — на главную">
-                <img src="{% static 'img/logo_elkin_dvor.png' %}" alt="Ёлкин двор" class="h-12 w-auto sm:h-16">
-            </a>
+            <!-- Логотип и «Каталог» в одной обёртке с @click.outside: клик по кнопке
+                 не считается «внешним», иначе меню закрывалось бы тем же кликом,
+                 которым открывается -->
+            <div class="flex items-center gap-5 sm:gap-8" @click.outside="catalogOpen = false">
+                <a href="{% url 'shop:home' %}" class="flex shrink-0 items-center" aria-label="Ёлкин двор — на главную">
+                    <img src="{% static 'img/logo_elkin_dvor.png' %}" alt="Ёлкин двор" class="h-12 w-auto sm:h-16">
+                </a>
+                <button type="button" @click="catalogOpen = !catalogOpen" aria-haspopup="true"
+                        :aria-expanded="catalogOpen" aria-controls="catalog-menu"
+                        class="flex items-center gap-1.5 rounded-lg border-2 border-wine px-3 py-1.5 text-base font-bold text-cream transition hover:text-cream sm:px-4 sm:py-2 sm:text-lg">
+                    Каталог
+                    <span class="inline-flex transition-transform" :class="{ 'rotate-180': catalogOpen }">
+                        {% include 'includes/icon.html' with icon='chevron-down' class_name='w-4 h-4' %}
+                    </span>
+                </button>
+                <!-- Выпадающий каталог: панель позиционируется от sticky-обёртки
+                     шапки (top-full — вплотную под шапкой), ширина контента —
+                     container, как у секций главной -->
+                <div x-show="catalogOpen" x-cloak
+                     x-transition:enter="transition ease-out duration-150"
+                     x-transition:enter-start="opacity-0 -translate-y-2"
+                     x-transition:enter-end="opacity-100 translate-y-0"
+                     x-transition:leave="transition ease-in duration-100"
+                     x-transition:leave-start="opacity-100 translate-y-0"
+                     x-transition:leave-end="opacity-0 -translate-y-2"
+                     class="absolute inset-x-0 top-full">
+                    <nav id="catalog-menu" aria-label="Каталог"
+                         class="container mx-auto bg-sage text-base-content shadow-2xl">
+                        <div class="max-h-[70vh] overflow-y-auto px-4 py-6 sm:py-8">
+                            <div class="grid grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
+                                {% for category in menu_categories %}
+                                    <div>
+                                        <a href="{% url 'shop:category' category_slug=category.slug %}"
+                                           class="font-extrabold text-accent underline-offset-4 transition hover:underline sm:text-lg">
+                                            {{ category.name }}
+                                        </a>
+                                        <ul class="mt-2 space-y-1.5">
+                                            {% for product in category.products.all %}
+                                                <li>
+                                                    <a href="{% url 'shop:product' category_slug=category.slug product_slug=product.slug %}"
+                                                       class="text-sm transition hover:text-primary">
+                                                        {{ product.name }}
+                                                    </a>
+                                                </li>
+                                            {% endfor %}
+                                        </ul>
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </nav>
+                </div>
+            </div>
             <div class="flex items-center gap-2 sm:gap-4">
                 <a href="{{ SHOP_TELEGRAM_URL }}" target="_blank" rel="noopener" aria-label="Написать в Telegram"
                    class="hidden p-2 text-cream/90 transition hover:text-cream sm:inline-flex">

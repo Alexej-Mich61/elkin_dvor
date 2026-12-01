@@ -80,6 +80,8 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 # Контакты магазина (телефон, мессенджеры, адрес) для всех страниц
                 "shop.context_processors.contacts",
+                # Категории с товарами для меню «Каталог» в шапке
+                "shop.context_processors.catalog_menu",
                 # Счётчик товаров в корзине для шапки
                 "cart.context_processors.cart_counter",
             ],

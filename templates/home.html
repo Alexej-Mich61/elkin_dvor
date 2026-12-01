@@ -103,6 +103,7 @@
         </section>
 
         <!-- 3. Каталог: вкладки категорий (Alpine) + карусель товаров активной категории.
+               Карусели листаются сами (productCarousel), стрелки — на десктопе.
                Без JS все панели видны подряд — контент остаётся доступным. -->
         {% if tree_categories %}
             <section id="catalog" class="container mx-auto scroll-mt-24 bg-sage px-4"
@@ -129,10 +130,11 @@
                     </div>
 
                     {% for category in tree_categories %}
-                        <!-- x-show на всей обёртке: стрелки скрываются вместе с панелью -->
-                        <div class="relative" x-show="activeTab === '{{ category.slug }}'">
+                        <!-- x-show на всей обёртке: стрелки скрываются вместе с панелью.
+                             x-data="productCarousel" — автопрокрутка (static/js/product_carousel.js) -->
+                        <div class="relative" x-show="activeTab === '{{ category.slug }}'" x-data="productCarousel">
                             <div id="panel-{{ category.slug }}" role="tabpanel" aria-labelledby="tab-{{ category.slug }}"
-                                 x-ref="carousel-{{ category.slug }}"
+                                 x-ref="track"
                                  class="flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth px-12 pb-4">
                                 {% for product in category.products.all %}
                                     {% include 'partials/product_card.html' %}
@@ -141,12 +143,12 @@
                             <!-- Стрелки сбоку карусели, по центру фото товара -->
                             <button type="button" aria-label="Предыдущие товары"
                                     class="btn btn-circle btn-outline btn-primary btn-sm absolute top-[140px] left-3 z-10 hidden -translate-y-1/2 md:inline-flex"
-                                    @click="$refs['carousel-' + activeTab].scrollBy({ left: -300, behavior: 'smooth' })">
+                                    @click="$refs.track.scrollBy({ left: -300, behavior: 'smooth' })">
                                 {% include 'includes/icon.html' with icon='chevron-left' class_name='w-5 h-5' %}
                             </button>
                             <button type="button" aria-label="Следующие товары"
                                     class="btn btn-circle btn-outline btn-primary btn-sm absolute top-[140px] right-3 z-10 hidden -translate-y-1/2 md:inline-flex"
-                                    @click="$refs['carousel-' + activeTab].scrollBy({ left: 300, behavior: 'smooth' })">
+                                    @click="$refs.track.scrollBy({ left: 300, behavior: 'smooth' })">
                                 {% include 'includes/icon.html' with icon='chevron-right' class_name='w-5 h-5' %}
                             </button>
                         </div>
@@ -161,17 +163,18 @@
             </section>
         {% endif %}
 
-        <!-- 4. Популярные дополнения (подставки, украшения и т.п.) — тоже каруселью -->
+        <!-- 4. Популярные дополнения (подставки, украшения и т.п.) — тоже каруселью
+               с автопрокруткой (productCarousel) -->
         {% if addon_products %}
-            <section id="addons" class="container mx-auto px-4 bg-sage" x-data>
+            <section id="addons" class="container mx-auto px-4 bg-sage">
                 <div class="py-14">
                     <div class="flex flex-wrap items-center justify-center gap-2 md:justify-between">
                         <h2 class="font-soyuz w-full text-center text-3xl font-black sm:text-4xl md:w-auto md:text-left">
                             популярные дополнения
                         </h2>
                     </div>
-                    <div class="relative">
-                        <div x-ref="addonsCarousel"
+                    <div class="relative" x-data="productCarousel">
+                        <div x-ref="track"
                              class="mt-8 flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth px-12 pb-4">
                             {% for product in addon_products %}
                                 {% include 'partials/product_card.html' %}
@@ -180,12 +183,12 @@
                         <!-- Стрелки сбоку карусели, по центру фото товара -->
                         <button type="button" aria-label="Предыдущие дополнения"
                                 class="btn btn-circle btn-outline btn-primary btn-sm absolute top-[140px] left-3 z-10 hidden -translate-y-1/2 md:inline-flex"
-                                @click="$refs.addonsCarousel.scrollBy({ left: -300, behavior: 'smooth' })">
+                                @click="$refs.track.scrollBy({ left: -300, behavior: 'smooth' })">
                             {% include 'includes/icon.html' with icon='chevron-left' class_name='w-5 h-5' %}
                         </button>
                         <button type="button" aria-label="Следующие дополнения"
                                 class="btn btn-circle btn-outline btn-primary btn-sm absolute top-[140px] right-3 z-10 hidden -translate-y-1/2 md:inline-flex"
-                                @click="$refs.addonsCarousel.scrollBy({ left: 300, behavior: 'smooth' })">
+                                @click="$refs.track.scrollBy({ left: 300, behavior: 'smooth' })">
                             {% include 'includes/icon.html' with icon='chevron-right' class_name='w-5 h-5' %}
                         </button>
                     </div>
@@ -225,4 +228,9 @@
             </div>
         </section>
     </div>
+
+    <!-- Автопрокрутка каруселей товаров. Обычный (не defer) скрипт: выполняется
+         при разборе body, до deferred Alpine из head, — регистрация компонента
+         по alpine:init успевает до старта Alpine -->
+    <script src="{% static 'js/product_carousel.js' %}"></script>
 {% endblock %}
