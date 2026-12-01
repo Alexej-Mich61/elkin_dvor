@@ -42,14 +42,24 @@
                             </div>
                         </div>
                     </div>
-                    <!-- Фото ёлки: на мобильном панорамное на всю ширину, вплотную к баннеру;
-                         на десктопе портретное слева -->
+                    <!-- Видео ёлки: на мобильном панорамное на всю ширину, вплотную к баннеру;
+                         на десктопе портретное слева. Положение и размеры — те же, что были у фото.
+                         Источник выбирается media-запросом один раз при загрузке страницы
+                         (поддерживают Chrome/Firefox 120+, Safari); автозапуск требует muted -->
                     <div class="relative order-2 -mx-4 lg:order-1 lg:col-span-3 lg:mx-0 lg:-ml-4">
+                        <video autoplay muted loop playsinline role="img"
+                               aria-label="Наряженная живая ёлка с подарками у камина в гостиной"
+                               class="h-64 w-full object-cover sm:h-80 lg:h-[560px]">
+                            <source media="(min-width: 1024px)" src="{% static 'video/02-christmas-tree-brighter.mp4' %}" type="video/mp4">
+                            <source src="{% static 'video/01-christmas-living-room-brighter.mp4' %}" type="video/mp4">
+                        </video>
+                        <!-- Прежний вариант с фото — раскомментировать, чтобы вернуть:
                         <picture>
                             <source media="(min-width: 1024px)" srcset="{% static 'img/hero-tree.webp' %}">
                             <img src="{% static 'img/hero-tree-wide.webp' %}" alt="Наряженная живая ёлка с подарками у камина в гостиной"
                                  width="778" height="380" class="h-64 w-full object-cover sm:h-80 lg:h-[560px]">
                         </picture>
+                        -->
                     </div>
                 </div>
             </div>
