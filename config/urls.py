@@ -6,6 +6,7 @@ from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
 from django.views.generic import TemplateView
 
+from shop import views as shop_views
 from shop.sitemaps import CategorySitemap, ProductSitemap, StaticSitemap
 
 sitemaps = {
@@ -28,6 +29,7 @@ urlpatterns = [
     path("orders/", include("orders.urls")),
     # SEO: карта сайта и правила для роботов
     path("sitemap.xml", sitemap, {"sitemaps": sitemaps}, name="sitemap"),
+    path("favicon.ico", shop_views.favicon, name="favicon"),
     path(
         "robots.txt",
         TemplateView.as_view(template_name="robots.txt", content_type="text/plain"),

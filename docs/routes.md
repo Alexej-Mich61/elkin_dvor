@@ -30,5 +30,6 @@
 - `/accounts/login/`, `/accounts/logout/` — вход/выход сотрудников (стандартные auth views; logout — POST-формой), names=`login`, `logout`.
 - `/sitemap.xml`, `/robots.txt` — SEO (django.contrib.sitemaps: главная, категории, товары; домен сайта задаётся в админке Sites; в robots.txt — Clean-param для рекламных меток).
 - `/yandex_a1e19283618a24b2.html` — подтверждение прав на сайт в Яндекс Вебмастере (TemplateView, держать постоянно).
+- `/favicon.ico` — иконка сайта в корне для робота Яндекса (view отдаёт файл из `static/`).
 - `/admin/` — стандартная админка Django.
 - `__reload__/` и раздача `/media/` — подключаются только при `DEBUG=True`.

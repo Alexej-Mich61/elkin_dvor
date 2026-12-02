@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>{% block title %}Ёлкин двор — живые новогодние ёлки, сосны и пихты в Ростове-на-Дону{% endblock %}</title>
-    <meta name="description" content="{% block meta_description %}Живые новогодние ёлки, сосны и пихты с бесплатной доставкой по Ростову-на-Дону. Оплата при получении.{% endblock %}">
+    <meta name="description" content="{% block meta_description %}Бесплатная доставка живых ёлок в Ростове-на-Дону. Широкий ассортимент новогодних деревьев из питомников: ели, сосны, пихты. Низкие цены, оплата при получении.{% endblock %}">
     <!-- Canonical без query string: ?variant=… и метки не плодят дубли страниц -->
     <link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}">
     {% block robots_meta %}{% endblock %}
@@ -14,7 +14,7 @@
     <!-- Open Graph: превью страницы в мессенджерах и соцсетях -->
     <meta property="og:type" content="{% block og_type %}website{% endblock %}">
     <meta property="og:title" content="{% block og_title %}Ёлкин двор — живые новогодние ёлки, сосны и пихты в Ростове-на-Дону{% endblock %}">
-    <meta property="og:description" content="{% block og_description %}Живые новогодние ёлки, сосны и пихты с бесплатной доставкой по Ростову-на-Дону. Оплата при получении.{% endblock %}">
+    <meta property="og:description" content="{% block og_description %}Бесплатная доставка живых ёлок в Ростове-на-Дону. Широкий ассортимент новогодних деревьев из питомников: ели, сосны, пихты. Низкие цены, оплата при получении.{% endblock %}">
     <meta property="og:url" content="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}">
     <meta property="og:locale" content="ru_RU">
     <meta property="og:site_name" content="{{ SHOP_NAME }}">

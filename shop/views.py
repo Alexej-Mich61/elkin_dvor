@@ -1,10 +1,20 @@
 import json
 
+from django.contrib.staticfiles import finders
 from django.db.models import Prefetch
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 
 from .models import Category, Product, ProductImage, ProductVariant
+
+
+def favicon(request):
+    """Иконка сайта по корневому адресу /favicon.ico: Яндекс и часть
+    клиентов ищут её там, не глядя на <link rel="icon"> в HTML."""
+    return FileResponse(
+        open(finders.find("favicon.ico"), "rb"), content_type="image/x-icon"
+    )
 
 
 def public_products_queryset():

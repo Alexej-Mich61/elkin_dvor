@@ -311,6 +311,11 @@ class PublicCatalogTests(TestCase):
         self.assertContains(response, "Sitemap:")
         self.assertContains(response, "/admin/", html=False)
 
+        # Корневой /favicon.ico — его ищет робот Яндекса.
+        response = self.client.get("/favicon.ico")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/x-icon")
+
 
 class CatalogMenuTests(TestCase):
     """Выпадающее меню «Каталог» в шапке: категории и товары на каждой странице."""
