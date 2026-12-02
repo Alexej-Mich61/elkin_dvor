@@ -87,5 +87,16 @@
   production-режима локально по HTTP флаги secure-cookie/redirect выключают
   через `.env`, а не правкой settings.
 - Основной контент и критичные формы строить на серверных шаблонах; HTMX использовать как улучшение, не как обязательное условие SEO.
+- SEO-разметка: `<title>`/meta description — блоки `title`/`meta_description`
+  в шаблонах (переопределения из SEO-полей категории/товара, иначе шаблонные
+  fallback с городом и ценами); canonical и `og:url` — без query string;
+  Open Graph — блоки `og_type`/`og_title`/`og_description`/`og_image` в
+  `base.html` (карточка товара отдаёт фото и `og:type=product`). JSON-LD:
+  `LocalBusiness` с контактами на всех страницах (context processor
+  `structured_data`, значения из `SHOP_CONTACTS` — по нему Яндекс берёт
+  телефон для блока контактов в выдаче), `Product` + `BreadcrumbList`
+  на карточке товара, `BreadcrumbList` на странице категории (собираются
+  в `shop/views.py`). Sitemap: главная + категории + товары; в robots.txt —
+  `Clean-param` для меток.
 - Не добавлять Redis, Celery, отдельный API, приложение `users` и другие новые зависимости без отдельного обоснования.
 - Выполнять работу по одному этапу roadmap; не смешивать её с незапрошенным крупным рефакторингом.

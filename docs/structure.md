@@ -7,9 +7,10 @@
 - `shop/` — приложение магазина:
   - модели каталога (`models.py`), админка (`admin.py`), тесты моделей и публичного каталога (`tests.py`);
   - публичные views (`views.py`) и URL (`urls.py`): главная, категория, товар, HTMX-цена варианта;
-  - `sitemaps.py` (Category/Product для sitemap.xml), `context_processors.py` (контакты магазина
+  - `sitemaps.py` (главная/Category/Product для sitemap.xml), `context_processors.py` (контакты магазина
     на всех страницах: телефон, мессенджеры, адрес — править там; `catalog_menu` — активные
-    категории с активными товарами для меню «Каталог» в шапке), `templatetags/shop_extras.py`
+    категории с активными товарами для меню «Каталог» в шапке; `structured_data` — JSON-LD
+    LocalBusiness с контактами для поисковиков), `templatetags/shop_extras.py`
     (формат цен, диапазон цен, размеры, основное изображение).
 - `cart/` — сессионная корзина (этап 3) и промокод в корзине (этап 4):
   - `services.py` — класс `Cart` поверх сессии: хранятся только `{variant_id: quantity}`
@@ -86,7 +87,8 @@
   - `static_src/` — источники: `src/styles.css`, `package.json`; там же `node_modules`;
   - `static/css/dist/styles.css` — собранный CSS (генерируется, вручную не править).
 - `templates/` — глобальные шаблоны (прописано в `settings.TEMPLATES.DIRS`):
-  - `base.html` — каркас (head, SEO-блоки title/meta_description, шапка/подвал через includes, Alpine+HTMX CDN);
+  - `base.html` — каркас (head, SEO-блоки title/meta_description и Open Graph, canonical,
+    JSON-LD LocalBusiness, шапка/подвал через includes, Alpine+HTMX CDN);
   - `home.html` — главная: все секции внутри корневого контейнера
     `bg-pine-deep` (на всю ширину и высоту, фон растягивается на весь экран);
     hero — видео (`static/video/`, источник выбирается media-запросом:

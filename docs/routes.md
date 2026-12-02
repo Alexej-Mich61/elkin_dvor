@@ -28,6 +28,7 @@
 - `/orders/staff/customers/` — клиентская база, name=`orders:staff_customers` (только staff с `orders.view_customer`).
 - `/orders/staff/customers/export/` и `/orders/staff/customers/export/all/` — Excel найденных / всей базы, names=`orders:staff_customers_export`, `orders:staff_customers_export_all`.
 - `/accounts/login/`, `/accounts/logout/` — вход/выход сотрудников (стандартные auth views; logout — POST-формой), names=`login`, `logout`.
-- `/sitemap.xml`, `/robots.txt` — SEO (django.contrib.sitemaps; домен сайта задаётся в админке Sites).
+- `/sitemap.xml`, `/robots.txt` — SEO (django.contrib.sitemaps: главная, категории, товары; домен сайта задаётся в админке Sites; в robots.txt — Clean-param для рекламных меток).
+- `/yandex_a1e19283618a24b2.html` — подтверждение прав на сайт в Яндекс Вебмастере (TemplateView, держать постоянно).
 - `/admin/` — стандартная админка Django.
 - `__reload__/` и раздача `/media/` — подключаются только при `DEBUG=True`.

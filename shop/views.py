@@ -2,6 +2,7 @@ import json
 
 from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
 
 from .models import Category, Product, ProductImage, ProductVariant
 
@@ -57,6 +58,9 @@ def category_detail(request, category_slug):
     context = {
         "category": category,
         "products": products,
+        "breadcrumbs_jsonld": _breadcrumbs_jsonld(
+            request, [("Главная", "/"), (category.name, None)]
+        ),
     }
     return render(request, "shop/category.html", context)
 
@@ -82,6 +86,15 @@ def product_detail(request, category_slug, product_slug):
         "default_variant": variants[0] if variants else None,
         "related_products": related_products,
         "product_jsonld": _product_jsonld(request, product, images, variants),
+        "breadcrumbs_jsonld": _breadcrumbs_jsonld(
+            request,
+            [
+                ("Главная", "/"),
+                (product.category.name,
+                 reverse("shop:category", kwargs={"category_slug": product.category.slug})),
+                (product.name, None),
+            ],
+        ),
     }
     return render(request, "shop/product.html", context)
 
@@ -111,6 +124,8 @@ def _product_jsonld(request, product, images, variants):
         "name": product.name,
         "description": product.description or product.name,
         "category": product.category.name,
+        "url": request.build_absolute_uri(request.path),
+        "brand": {"@type": "Brand", "name": "Ёлкин двор"},
         "offers": {
             "@type": "AggregateOffer",
             "priceCurrency": "RUB",
@@ -118,9 +133,30 @@ def _product_jsonld(request, product, images, variants):
             "highPrice": str(max(prices)),
             "offerCount": len(variants),
             "availability": "https://schema.org/InStock",
+            "seller": {"@type": "Organization", "name": "Ёлкин двор"},
         },
     }
     main_image = next((img for img in images if img.is_main), images[0] if images else None)
     if main_image:
         data["image"] = request.build_absolute_uri(main_image.image.url)
+    return json.dumps(data, ensure_ascii=False)
+
+
+def _breadcrumbs_jsonld(request, items):
+    """Структурированные данные BreadcrumbList: поисковик показывает
+    путь «Главная → Категория → Товар» в сниппете вместо сырого URL.
+    items — список пар (название, путь); у последнего пункта пути нет."""
+    data = {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {
+                "@type": "ListItem",
+                "position": position,
+                "name": name,
+                **({"item": request.build_absolute_uri(path)} if path else {}),
+            }
+            for position, (name, path) in enumerate(items, start=1)
+        ],
+    }
     return json.dumps(data, ensure_ascii=False)

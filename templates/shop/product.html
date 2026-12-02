@@ -3,6 +3,10 @@
 
 {% block title %}{% if product.seo_title %}{{ product.seo_title }}{% else %}{{ product.name }} — купить в Ростове-на-Дону | Ёлкин двор{% endif %}{% endblock %}
 {% block meta_description %}{% if product.seo_description %}{{ product.seo_description }}{% else %}{{ product.name }} ({{ product.category.name|lower }}) с бесплатной доставкой по Ростову-на-Дону. {% product_price_range product %} Оплата при получении.{% endif %}{% endblock %}
+{% block og_type %}product{% endblock %}
+{% block og_title %}{% if product.seo_title %}{{ product.seo_title }}{% else %}{{ product.name }} — купить в Ростове-на-Дону | Ёлкин двор{% endif %}{% endblock %}
+{% block og_description %}{% if product.seo_description %}{{ product.seo_description }}{% else %}{{ product.name }} ({{ product.category.name|lower }}) с бесплатной доставкой по Ростову-на-Дону. {% product_price_range product %} Оплата при получении.{% endif %}{% endblock %}
+{% block og_image %}{% if images %}<meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{{ images.0.image.url }}">{% else %}{{ block.super }}{% endif %}{% endblock %}
 
 {% block content %}
     <div class="bg-base-100">
@@ -133,5 +137,8 @@
 
     {% if product_jsonld %}
         <script type="application/ld+json">{{ product_jsonld|safe }}</script>
+    {% endif %}
+    {% if breadcrumbs_jsonld %}
+        <script type="application/ld+json">{{ breadcrumbs_jsonld|safe }}</script>
     {% endif %}
 {% endblock %}

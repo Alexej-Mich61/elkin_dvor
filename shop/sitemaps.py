@@ -4,6 +4,19 @@ from django.urls import reverse
 from .models import Category, Product
 
 
+class StaticSitemap(Sitemap):
+    """Главная страница — единственная значимая страница вне каталога."""
+
+    changefreq = "daily"
+    priority = 1.0
+
+    def items(self):
+        return ["shop:home"]
+
+    def location(self, item):
+        return reverse(item)
+
+
 class CategorySitemap(Sitemap):
     changefreq = "weekly"
     priority = 0.8

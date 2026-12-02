@@ -4,7 +4,10 @@ SHOP_CONTACTS — единый источник контактов: context proc
 шаблонам, а письма (orders/emails.py) используют те же значения.
 """
 
+import json
+
 from django.db.models import Prefetch
+from django.templatetags.static import static
 
 from .models import Category
 from .views import public_products_queryset
@@ -33,3 +36,29 @@ def catalog_menu(request):
     )
     # Пустые категории не показываем — как в каталоге на главной.
     return {"menu_categories": [c for c in categories if c.products.all()]}
+
+
+def structured_data(request):
+    """JSON-LD LocalBusiness на всех страницах: по этой разметке поисковики
+    (в первую очередь Яндекс) берут телефон и адрес для блока контактов
+    в результатах поиска. Источник значений — SHOP_CONTACTS."""
+    # SHOP_ADDRESS вида «г. Ростов-на-Дону, ул. Таганрогская, 140/4»:
+    # первая часть до запятой — город, остальное — улица.
+    city, _, street = SHOP_CONTACTS["SHOP_ADDRESS"].partition(", ")
+    data = {
+        "@context": "https://schema.org",
+        "@type": "LocalBusiness",
+        "name": SHOP_CONTACTS["SHOP_NAME"],
+        "url": request.build_absolute_uri("/"),
+        "logo": request.build_absolute_uri(static("img/logo_elkin_dvor.png")),
+        "telephone": SHOP_CONTACTS["SHOP_PHONE_TEL"],
+        "email": SHOP_CONTACTS["SHOP_EMAIL"],
+        "address": {
+            "@type": "PostalAddress",
+            "streetAddress": street or SHOP_CONTACTS["SHOP_ADDRESS"],
+            "addressLocality": city.removeprefix("г. "),
+            "addressCountry": "RU",
+        },
+        "sameAs": [SHOP_CONTACTS["SHOP_TELEGRAM_URL"], SHOP_CONTACTS["SHOP_MAX_URL"]],
+    }
+    return {"shop_jsonld": json.dumps(data, ensure_ascii=False)}

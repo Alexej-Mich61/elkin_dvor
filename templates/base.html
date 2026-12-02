@@ -7,8 +7,22 @@
 
     <title>{% block title %}Ёлкин двор — живые новогодние ёлки, сосны и пихты в Ростове-на-Дону{% endblock %}</title>
     <meta name="description" content="{% block meta_description %}Живые новогодние ёлки, сосны и пихты с бесплатной доставкой по Ростову-на-Дону. Оплата при получении.{% endblock %}">
-    <link rel="canonical" href="{{ request.build_absolute_uri }}">
+    <!-- Canonical без query string: ?variant=… и метки не плодят дубли страниц -->
+    <link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}">
     {% block robots_meta %}{% endblock %}
+
+    <!-- Open Graph: превью страницы в мессенджерах и соцсетях -->
+    <meta property="og:type" content="{% block og_type %}website{% endblock %}">
+    <meta property="og:title" content="{% block og_title %}Ёлкин двор — живые новогодние ёлки, сосны и пихты в Ростове-на-Дону{% endblock %}">
+    <meta property="og:description" content="{% block og_description %}Живые новогодние ёлки, сосны и пихты с бесплатной доставкой по Ростову-на-Дону. Оплата при получении.{% endblock %}">
+    <meta property="og:url" content="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}">
+    <meta property="og:locale" content="ru_RU">
+    <meta property="og:site_name" content="{{ SHOP_NAME }}">
+    {% block og_image %}<meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'img/hero-tree-wide.webp' %}">{% endblock %}
+
+    <!-- Контакты магазина для поисковиков (Яндекс берёт отсюда телефон
+         для блока контактов в выдаче) -->
+    <script type="application/ld+json">{{ shop_jsonld|safe }}</script>
 
     <!-- HTMX: для 422 разрешён swap ответа — сервер возвращает фрагмент с
          ошибками валидации форм корзины, который должен отобразиться в цели

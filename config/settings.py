@@ -82,6 +82,8 @@ TEMPLATES = [
                 "shop.context_processors.contacts",
                 # Категории с товарами для меню «Каталог» в шапке
                 "shop.context_processors.catalog_menu",
+                # JSON-LD LocalBusiness (контакты для поисковиков)
+                "shop.context_processors.structured_data",
                 # Счётчик товаров в корзине для шапки
                 "cart.context_processors.cart_counter",
             ],

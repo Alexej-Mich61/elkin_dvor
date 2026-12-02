@@ -6,9 +6,10 @@ from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
 from django.views.generic import TemplateView
 
-from shop.sitemaps import CategorySitemap, ProductSitemap
+from shop.sitemaps import CategorySitemap, ProductSitemap, StaticSitemap
 
 sitemaps = {
+    "static": StaticSitemap,
     "categories": CategorySitemap,
     "products": ProductSitemap,
 }
@@ -31,6 +32,13 @@ urlpatterns = [
         "robots.txt",
         TemplateView.as_view(template_name="robots.txt", content_type="text/plain"),
         name="robots",
+    ),
+    # Подтверждение прав на сайт в Яндекс Вебмастере (файл должен быть
+    # доступен по адресу /yandex_a1e19283618a24b2.html постоянно)
+    path(
+        "yandex_a1e19283618a24b2.html",
+        TemplateView.as_view(template_name="yandex_a1e19283618a24b2.html"),
+        name="yandex_verification",
     ),
 ]
 
