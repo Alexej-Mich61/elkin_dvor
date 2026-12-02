@@ -106,7 +106,7 @@
                Карусели листаются сами (productCarousel), стрелки — на десктопе.
                Без JS все панели видны подряд — контент остаётся доступным. -->
         {% if tree_categories %}
-            <section id="catalog" class="container mx-auto scroll-mt-24 bg-sage px-4"
+            <section id="catalog" class="container mx-auto scroll-mt-24 bg-base-100 px-4"
                      x-data="{ activeTab: '{{ tree_categories.0.slug }}' }">
                 <div class="pt-14">
                     <div class="flex flex-wrap items-center justify-center gap-2 pb-4 md:gap-6">
@@ -166,7 +166,7 @@
         <!-- 4. Популярные дополнения (подставки, украшения и т.п.) — тоже каруселью
                с автопрокруткой (productCarousel) -->
         {% if addon_products %}
-            <section id="addons" class="container mx-auto px-4 bg-sage">
+            <section id="addons" class="container mx-auto px-4 bg-base-100">
                 <div class="py-14">
                     <div class="flex flex-wrap items-center justify-center gap-2 md:justify-between">
                         <h2 class="font-soyuz w-full text-center text-3xl font-black sm:text-4xl md:w-auto md:text-left">
