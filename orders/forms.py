@@ -253,6 +253,31 @@ class OrderFilterForm(forms.Form):
         )
 
 
+class CallbackFilterForm(forms.Form):
+    """Фильтр списка заявок на звонок на staff-странице «Звонки».
+    Параметры — только чтение, данные заявок не меняет; разбор очищенных
+    значений — staff_services."""
+
+    date_from = forms.DateField(
+        label="Дата с",
+        required=False,
+        input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    date_to = forms.DateField(
+        label="Дата по",
+        required=False,
+        input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    status = forms.ChoiceField(
+        label="Статус",
+        required=False,
+        choices=[("", "Все статусы")] + list(CallbackRequest.STATUS_CHOICES),
+    )
+    search = forms.CharField(label="Поиск", required=False, max_length=100)
+
+
 class OrderEditForm(forms.ModelForm):
     """Редактирование заказа менеджером (модальное окно на staff-странице).
 

@@ -29,7 +29,9 @@
 - `/orders/staff/customers/` — клиентская база, name=`orders:staff_customers` (только staff с `orders.view_customer`).
 - `/orders/staff/customers/export/` и `/orders/staff/customers/export/all/` — Excel найденных / всей базы, names=`orders:staff_customers_export`, `orders:staff_customers_export_all`.
 - `/orders/staff/callbacks/` — заявки на звонок, name=`orders:staff_callbacks` (только staff с `orders.view_callbackrequest`).
+- `/orders/staff/callbacks/export/` — Excel видимого набора заявок, name=`orders:staff_callbacks_export`.
 - `/orders/staff/callbacks/<pk>/` — HTMX-фрагмент просмотра заявки, name=`orders:staff_callback_detail`.
+- `/orders/staff/callbacks/<pk>/export/` — Excel одной заявки, name=`orders:staff_callback_export`.
 - `/orders/staff/callbacks/<pk>/edit/` — модальное редактирование (GET/POST), name=`orders:staff_callback_edit`.
 - `/orders/staff/callbacks/<pk>/delete/` — удаление (POST), name=`orders:staff_callback_delete`.
 - `/orders/staff/callbacks/<pk>/status/` — смена статуса из списка (POST), name=`orders:staff_callback_status`.

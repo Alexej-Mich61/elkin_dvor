@@ -215,6 +215,72 @@ def customers_workbook(rows: list[CustomerRow]) -> Workbook:
     return wb
 
 
+def _user_display(user) -> str:
+    """Сотрудник строкой: полное имя, иначе логин; пусто, если не задан."""
+    if user is None:
+        return ""
+    return user.get_full_name() or user.username
+
+
+def callbacks_workbook(callbacks: list) -> Workbook:
+    """Список заявок на звонок: одна строка — одна заявка."""
+    wb = Workbook()
+    headers = [
+        "Создана", "Источник", "Имя", "Телефон", "Статус",
+        "Примечание", "Кто изменил статус", "Дата смены статуса",
+    ]
+    widths = [16, 24, 18, 16, 12, 34, 20, 16]
+    ws = _sheet(wb, "Звонки", headers, widths)
+    for row, callback in enumerate(callbacks, start=2):
+        values = [
+            _fmt_datetime(callback.created_at),
+            callback.source_display,
+            callback.name,
+            callback.phone,
+            callback.get_status_display(),
+            callback.note,
+            _user_display(callback.status_changed_by),
+            _fmt_datetime(callback.status_changed_at),
+        ]
+        for col, value in enumerate(values, start=1):
+            _data_cell(ws, row, col, value, wrap=col in (6,))
+    ws.auto_filter.ref = (
+        f"A1:{get_column_letter(len(headers))}{max(1, len(callbacks) + 1)}"
+    )
+    return wb
+
+
+def callback_workbook(callback) -> Workbook:
+    """Одна заявка на звонок: все сведения списком «поле — значение»."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Заявка"
+    ws.column_dimensions["A"].width = 22
+    ws.column_dimensions["B"].width = 60
+
+    info = [
+        ("Заявка", f"№{callback.pk}"),
+        ("Создана", _fmt_datetime(callback.created_at)),
+        ("Источник", callback.source_display),
+        ("Имя", callback.name),
+        ("Телефон", callback.phone),
+        ("Статус", callback.get_status_display()),
+        ("Примечание", callback.note),
+        ("Кто изменил статус", _user_display(callback.status_changed_by)),
+        ("Дата смены статуса", _fmt_datetime(callback.status_changed_at)),
+    ]
+    row = 1
+    for label, value in info:
+        label_cell = ws.cell(row=row, column=1, value=label)
+        label_cell.font = Font(bold=True, size=11)
+        label_cell.fill = PatternFill("solid", fgColor=CREAM)
+        label_cell.border = _BORDER
+        label_cell.alignment = _TOP
+        _data_cell(ws, row, 2, value, wrap=True)
+        row += 1
+    return wb
+
+
 def excel_response(wb: Workbook, filename: str) -> HttpResponse:
     """HttpResponse с готовым файлом; кириллица в имени — через filename*."""
     response = HttpResponse(

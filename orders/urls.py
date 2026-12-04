@@ -27,9 +27,19 @@ urlpatterns = [
     # Staff-страница «Звонки» (этап 9)
     path("staff/callbacks/", staff_views.callbacks_list, name="staff_callbacks"),
     path(
+        "staff/callbacks/export/",
+        staff_views.callbacks_export,
+        name="staff_callbacks_export",
+    ),
+    path(
         "staff/callbacks/<int:pk>/",
         staff_views.callback_detail,
         name="staff_callback_detail",
+    ),
+    path(
+        "staff/callbacks/<int:pk>/export/",
+        staff_views.callback_export,
+        name="staff_callback_export",
     ),
     path(
         "staff/callbacks/<int:pk>/edit/",

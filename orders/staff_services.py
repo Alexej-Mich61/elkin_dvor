@@ -1,8 +1,8 @@
 """Сервисы staff-страниц менеджера (этап 7).
 
 Здесь вся логика фильтров, поиска, статистики и пагинации для страниц
-«Заказы» и «Клиентская база» — views остаются тонкими. Экспорт в Excel —
-в orders.exports.
+«Заказы», «Клиентская база» и «Звонки» — views остаются тонкими.
+Excel-файлы — в orders.exports.
 
 Особенности:
 - поиск регистронезависимый, включая кириллицу: SQLite LIKE (icontains)
@@ -22,7 +22,7 @@ from math import ceil
 from django.db.models import Prefetch, QuerySet
 from django.utils import timezone
 
-from .models import Customer, Order
+from .models import CallbackRequest, Customer, Order
 
 ORDERS_PER_PAGE = 50
 CUSTOMERS_PER_PAGE = 50
@@ -120,6 +120,59 @@ def summarize_orders(orders: list[Order], total_found: int, filters: OrderFilter
         total_sum=sum((order.total for order in orders), Decimal("0.00")),
         limited=not filters.is_active and total_found > len(orders),
     )
+
+
+# --- Заявки на звонок ---------------------------------------------------------
+
+@dataclass
+class CallbackFilters:
+    """Разобранные и провалидированные параметры фильтра списка заявок
+    на звонок."""
+
+    date_from: date | None = None
+    date_to: date | None = None
+    status: str = ""
+    search: str = ""
+
+    @property
+    def is_active(self):
+        """Применён ли хоть один фильтр/поиск (снимает лимит в 100 записей)."""
+        return bool(self.date_from or self.date_to or self.status or self.search)
+
+
+def _callback_matches_search(callback: CallbackRequest, needle: str) -> bool:
+    """Регистронезависимое вхождение needle в имя/телефон заявки.
+    Телефон ищем и по введённому виду, и по нормализованным цифрам."""
+    n = needle.casefold()
+    return (
+        n in callback.name.casefold()
+        or n in callback.phone.casefold()
+        or n in callback.phone_normalized.casefold()
+    )
+
+
+def filter_callbacks(filters: CallbackFilters) -> tuple[list[CallbackRequest], int]:
+    """Возвращает (заявки от новых к старым, всего найдено без лимита).
+
+    Без фильтров/поиска возвращает не более последних DEFAULT_LIMIT заявок
+    (второе число при этом — общее число заявок в базе, для предупреждения).
+    """
+    qs = CallbackRequest.objects.select_related("status_changed_by")
+    if filters.date_from:
+        qs = qs.filter(created_at__gte=_day_start(filters.date_from))
+    if filters.date_to:
+        qs = qs.filter(created_at__lte=_day_end(filters.date_to))
+    if filters.status:
+        qs = qs.filter(status=filters.status)
+
+    callbacks = list(qs)
+    if filters.search:
+        callbacks = [c for c in callbacks if _callback_matches_search(c, filters.search)]
+
+    total_found = len(callbacks)
+    if not filters.is_active and total_found > DEFAULT_LIMIT:
+        callbacks = callbacks[:DEFAULT_LIMIT]
+    return callbacks, total_found
 
 
 # --- Клиентская база ----------------------------------------------------------

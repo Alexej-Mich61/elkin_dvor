@@ -1938,6 +1938,19 @@ def make_callback(**kwargs):
     return CallbackRequest.objects.create(**defaults)
 
 
+def bulk_callbacks(count, **kwargs):
+    """Набор заявок напрямую в БД (быстро, без писем и save())."""
+    defaults = dict(
+        name="Гость",
+        phone="+7 (900) 000-00-00",
+        source=CallbackRequest.SOURCE_HOME_CONTACTS,
+    )
+    defaults.update(kwargs)
+    CallbackRequest.objects.bulk_create(
+        CallbackRequest(**defaults) for _ in range(count)
+    )
+
+
 class CallbackRequestModelTests(TestCase):
     """Модель заявки: умолчания, нормализация, снимок источника, смена статуса."""
 
@@ -2559,6 +2572,84 @@ class CallbackEmailAdminTests(TestCase):
         self.assertEqual(email.last_error, "")
 
 
+class StaffCallbackFilterTests(TestCase):
+    """Сервис фильтров заявок на звонок: статус, даты, поиск, лимит 100."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.callback_irina = make_callback(
+            name="Ирина", phone="+7 (918) 222-33-44"
+        )
+        cls.callback_petr = make_callback(
+            name="Пётр",
+            phone="+7 (928) 555-66-77",
+            source=CallbackRequest.SOURCE_PRODUCT,
+            product_name="Лапник горной пихты",
+        )
+
+    def test_newest_first(self):
+        callbacks, _ = staff_services.filter_callbacks(
+            staff_services.CallbackFilters()
+        )
+        self.assertGreaterEqual(
+            callbacks[0].created_at, callbacks[-1].created_at
+        )
+
+    def test_filter_by_status(self):
+        self.callback_petr.status = CallbackRequest.STATUS_COMPLETED
+        self.callback_petr.save(update_fields=["status"])
+        callbacks, _ = staff_services.filter_callbacks(
+            staff_services.CallbackFilters(status=CallbackRequest.STATUS_COMPLETED)
+        )
+        self.assertEqual([c.pk for c in callbacks], [self.callback_petr.pk])
+
+    def test_filter_by_date_range(self):
+        today = timezone.localdate()
+        callbacks, _ = staff_services.filter_callbacks(
+            staff_services.CallbackFilters(date_from=today, date_to=today)
+        )
+        self.assertEqual(len(callbacks), 2)
+        callbacks, _ = staff_services.filter_callbacks(
+            staff_services.CallbackFilters(date_to=today - timedelta(days=1))
+        )
+        self.assertEqual(callbacks, [])
+
+    def test_search_by_name_case_insensitive_cyrillic(self):
+        # SQLite LIKE сворачивает регистр только ASCII: проверяем кириллицу.
+        for needle in ("ирИнА", "ирина", "ИРИНА"):
+            with self.subTest(needle=needle):
+                callbacks, _ = staff_services.filter_callbacks(
+                    staff_services.CallbackFilters(search=needle)
+                )
+                self.assertEqual([c.pk for c in callbacks], [self.callback_irina.pk])
+
+    def test_search_by_phone_formatted_and_normalized(self):
+        # Телефон ищется и по введённому виду, и по нормализованным цифрам.
+        by_masked, _ = staff_services.filter_callbacks(
+            staff_services.CallbackFilters(search="222-33-44")
+        )
+        self.assertEqual([c.pk for c in by_masked], [self.callback_irina.pk])
+        by_digits, _ = staff_services.filter_callbacks(
+            staff_services.CallbackFilters(search="7918222")
+        )
+        self.assertEqual([c.pk for c in by_digits], [self.callback_irina.pk])
+
+    def test_default_limit_and_lifting(self):
+        bulk_callbacks(105)
+        callbacks, total = staff_services.filter_callbacks(
+            staff_services.CallbackFilters()
+        )
+        self.assertEqual(len(callbacks), staff_services.DEFAULT_LIMIT)
+        self.assertEqual(total, 107)
+
+        # Любой фильтр/поиск снимает ограничение: видны все подходящие.
+        lifted, total_lifted = staff_services.filter_callbacks(
+            staff_services.CallbackFilters(search="гость")
+        )
+        self.assertEqual(len(lifted), 105)
+        self.assertEqual(total_lifted, 105)
+
+
 class StaffCallbacksViewTests(TestCase):
     """Staff-страница «Звонки»: доступ, список, CRUD, статусы, пагинация."""
 
@@ -2805,3 +2896,112 @@ class StaffCallbacksViewTests(TestCase):
         response = self.client.get(reverse("orders:staff_callbacks"), {"page": 2})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Страница 2 из 2")
+
+    def test_list_shows_filter_form_stats_and_export(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("orders:staff_callbacks"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'name="search"')
+        self.assertContains(response, 'name="date_from"')
+        self.assertContains(response, 'name="date_to"')
+        self.assertContains(response, 'name="status"')
+        self.assertContains(response, "Применить")
+        self.assertContains(response, "Сбросить")
+        self.assertContains(response, "Найдено заявок: 1")
+        self.assertContains(response, "Экспорт в Excel")
+
+    def test_filter_by_status_narrows_list(self):
+        make_callback(name="Пётр", status=CallbackRequest.STATUS_COMPLETED)
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("orders:staff_callbacks"),
+            {"status": CallbackRequest.STATUS_COMPLETED},
+        )
+        self.assertContains(response, "Найдено заявок: 1")
+        self.assertContains(response, "Пётр")
+        self.assertNotContains(response, CALLBACK_CONTACT["name"])
+
+    def test_search_by_phone_digits(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("orders:staff_callbacks"), {"search": "7918222"}
+        )
+        self.assertContains(response, "Найдено заявок: 1")
+        response = self.client.get(
+            reverse("orders:staff_callbacks"), {"search": "0000"}
+        )
+        self.assertContains(response, "Найдено заявок: 0")
+
+    def test_limit_warning_shown_and_hidden(self):
+        bulk_callbacks(105)
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("orders:staff_callbacks"))
+        self.assertContains(response, "Показаны последние 100 заявок из 106")
+        # Предупреждение исчезает, когда лимит снят поиском.
+        response = self.client.get(
+            reverse("orders:staff_callbacks"), {"search": "гость"}
+        )
+        self.assertNotContains(response, "Показаны последние 100")
+
+    def test_export_url_keeps_filters(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("orders:staff_callbacks"), {"status": "processing"}
+        )
+        self.assertContains(response, "status=processing")
+
+    def test_callbacks_export_returns_xlsx(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("orders:staff_callbacks_export"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response["Content-Type"],
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        wb = load_workbook(io.BytesIO(response.content))
+        ws = wb["Звонки"]
+        self.assertEqual(ws["A1"].value, "Создана")
+        self.assertEqual(ws["B2"].value, "Контакты главной страницы")
+        self.assertEqual(ws["C2"].value, CALLBACK_CONTACT["name"])
+
+    def test_callbacks_export_respects_filters(self):
+        make_callback(name="Пётр", status=CallbackRequest.STATUS_COMPLETED)
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("orders:staff_callbacks_export"),
+            {"status": CallbackRequest.STATUS_COMPLETED},
+        )
+        wb = load_workbook(io.BytesIO(response.content))
+        ws = wb["Звонки"]
+        # Шапка + единственная подходящая под фильтр заявка.
+        self.assertEqual(ws.max_row, 2)
+        self.assertEqual(ws["C2"].value, "Пётр")
+
+    def test_callback_export_single(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("orders:staff_callback_export", args=[self.callback.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        wb = load_workbook(io.BytesIO(response.content))
+        ws = wb["Заявка"]
+        self.assertEqual(ws["A1"].value, "Заявка")
+        self.assertEqual(ws["B1"].value, f"№{self.callback.pk}")
+        self.assertEqual(ws["B3"].value, "Контакты главной страницы")
+        self.assertEqual(ws["B4"].value, CALLBACK_CONTACT["name"])
+
+    def test_export_forbidden_without_permission(self):
+        staff_no_perms = User.objects.create_user(
+            username="helper11", password="pass", is_staff=True
+        )
+        self.client.force_login(staff_no_perms)
+        self.assertEqual(
+            self.client.get(reverse("orders:staff_callbacks_export")).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("orders:staff_callback_export", args=[self.callback.pk])
+            ).status_code,
+            403,
+        )

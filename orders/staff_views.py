@@ -18,7 +18,12 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from .forms import CallbackEditForm, OrderEditForm, OrderFilterForm
+from .forms import (
+    CallbackEditForm,
+    CallbackFilterForm,
+    OrderEditForm,
+    OrderFilterForm,
+)
 from .models import CallbackRequest, Customer, Order
 from . import exports, staff_services
 
@@ -62,6 +67,17 @@ def _filters_from_form(form: OrderFilterForm) -> staff_services.OrderFilters:
         status=cd["status"] or "",
         category_id=cd["category"].pk if cd["category"] else None,
         promo=cd["promo"] or "",
+        search=(cd["search"] or "").strip(),
+    )
+
+
+def _callback_filters_from_form(form: CallbackFilterForm) -> staff_services.CallbackFilters:
+    """Очищенные данные формы -> объект фильтра заявок для сервиса."""
+    cd = form.cleaned_data
+    return staff_services.CallbackFilters(
+        date_from=cd["date_from"],
+        date_to=cd["date_to"],
+        status=cd["status"] or "",
         search=(cd["search"] or "").strip(),
     )
 
@@ -249,22 +265,63 @@ def customers_export_all(request):
 
 @staff_permission_required("orders.view_callbackrequest")
 def callbacks_list(request):
-    """Список заявок от новых к старым: пагинация по 50, модальные окна
-    просмотра/редактирования/удаления, быстрая смена статуса в строке."""
-    callbacks = list(
-        CallbackRequest.objects.select_related("status_changed_by")
-    )
+    """Список заявок от новых к старым: фильтры и поиск, пагинация по 50,
+    модальные окна просмотра/редактирования/удаления, быстрая смена
+    статуса в строке. Без фильтров — только последние DEFAULT_LIMIT."""
+    form = CallbackFilterForm(request.GET or None)
+    filters = staff_services.CallbackFilters()
+    if form.is_valid():
+        filters = _callback_filters_from_form(form)
+
+    callbacks, total_found = staff_services.filter_callbacks(filters)
     page = staff_services.paginate(
         callbacks, request.GET.get("page"), staff_services.CALLBACKS_PER_PAGE
     )
+
+    query = _query_without_page(request)
+    export_url = reverse("orders:staff_callbacks_export")
+    if query:
+        export_url = f"{export_url}?{query}"
+
     return render(
         request,
         "orders/staff/callbacks_list.html",
         {
+            "filter_form": form,
             "page": page,
+            "shown": len(callbacks),
+            "total_found": total_found,
+            "limited": not filters.is_active and total_found > len(callbacks),
             "status_choices": CallbackRequest.STATUS_CHOICES,
+            "export_url": export_url,
+            "query": query,
         },
     )
+
+
+@staff_permission_required("orders.view_callbackrequest")
+def callbacks_export(request):
+    """Excel со списком заявок: ровно тот набор, что виден на экране
+    (с фильтрами/поиском; без них — последние 100)."""
+    form = CallbackFilterForm(request.GET or None)
+    filters = (
+        _callback_filters_from_form(form)
+        if form.is_valid()
+        else staff_services.CallbackFilters()
+    )
+    callbacks, _ = staff_services.filter_callbacks(filters)
+    wb = exports.callbacks_workbook(callbacks)
+    return exports.excel_response(wb, exports.export_filename("заявки_на_звонок"))
+
+
+@staff_permission_required("orders.view_callbackrequest")
+def callback_export(request, pk: int):
+    """Excel с подробными сведениями об одной заявке (кнопка в окне просмотра)."""
+    callback = get_object_or_404(
+        CallbackRequest.objects.select_related("status_changed_by"), pk=pk
+    )
+    wb = exports.callback_workbook(callback)
+    return exports.excel_response(wb, f"заявка_на_звонок_{callback.pk}.xlsx")
 
 
 @staff_permission_required("orders.view_callbackrequest")
