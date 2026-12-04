@@ -17,16 +17,22 @@
 его позиции, публичный номер и две записи почтовой очереди (покупателю и
 менеджеру) — orders.emails.queue_order_emails. SMTP в транзакции нет.
 См. docs/architecture.md §6–7, §9–10.
+
+Создание заявки на звонок (create_callback_request, этап 9) — тоже короткая
+транзакция: заявка со снимком источника и одно письмо менеджеру в той же
+общей очереди (queue_callback_email).
 """
 import logging
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
+from django.urls import reverse
 from django.utils import timezone
 
-from .emails import queue_order_emails
+from .emails import queue_callback_email, queue_order_emails
 from .models import (
+    CallbackRequest,
     Customer,
     Order,
     OrderItem,
@@ -228,3 +234,33 @@ def create_order(*, lines, promo_code, name, phone, email, address, note, now=No
     # откат заказа уносит и их. SMTP здесь нет — его делает send_order_emails.
     queue_order_emails(order)
     return order
+
+
+# --- Заявки на обратный звонок (этап 9) --------------------------------------
+
+
+@transaction.atomic
+def create_callback_request(*, name, phone, source, product=None):
+    """Создаёт заявку на звонок и ставит письмо менеджеру в одной транзакции.
+
+    name/phone/source/product уже провалидированы формой (источник —
+    только home_contacts/product, товар существует в базе). Для товара
+    сохраняется исторический снимок названия и пути страницы. SMTP здесь
+    нет: отправку выполняет send_order_emails; если email менеджера не
+    задан, заявка всё равно сохраняется (предупреждение — в orders.mail).
+    Возвращает CallbackRequest.
+    """
+    callback = CallbackRequest(name=name, phone=phone, source=source)
+    if product is not None:
+        callback.product = product
+        callback.product_name = product.name
+        callback.product_path = reverse(
+            "shop:product",
+            kwargs={
+                "category_slug": product.category.slug,
+                "product_slug": product.slug,
+            },
+        )
+    callback.save()
+    queue_callback_email(callback)
+    return callback

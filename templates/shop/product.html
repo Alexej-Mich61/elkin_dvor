@@ -112,6 +112,16 @@
                         <p class="mt-3 text-sm text-base-content/60">
                             Оплата при получении · Бесплатная доставка по Ростову-на-Дону
                         </p>
+                        <!-- Заявка на звонок (этап 9): помощь с выбором товара -->
+                        <div class="mt-6 rounded-2xl border border-base-300 bg-white px-5 py-4">
+                            <p class="text-sm font-semibold text-base-content/80">
+                                Нужна помощь с выбором товара? С радостью Вас проконсультируем!
+                                Свяжитесь с нами удобным для Вас способом или закажите звонок
+                            </p>
+                            <div class="mt-4">
+                                {% include 'includes/callback_widget.html' with source='product' product=product %}
+                            </div>
+                        </div>
                     {% else %}
                         <p class="mt-6 rounded-xl bg-base-200 px-4 py-3 font-semibold text-base-content/70">
                             Сейчас нет доступных размеров — позвоните, и мы подберём дерево: {{ SHOP_PHONE_DISPLAY }}

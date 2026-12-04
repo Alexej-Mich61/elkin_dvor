@@ -7,12 +7,13 @@
 """
 from django import forms
 
-from shop.models import Category
+from shop.models import Category, Product
 
 from .models import (
     ADDRESS_MAX_LENGTH,
     CONTACT_NAME_MAX_LENGTH,
     PHONE_MAX_LENGTH,
+    CallbackRequest,
     Order,
     normalize_phone,
 )
@@ -115,6 +116,93 @@ class CheckoutForm(forms.Form):
         return email
 
 
+# --- Заявка на обратный звонок (этап 9) --------------------------------------
+
+
+class CallbackRequestForm(forms.Form):
+    """Публичная форма «Перезвоните мне!»: имя и телефон + скрытые поля
+    источника. Источник серверно проверяемый: разрешены только
+    home_contacts (без товара) и product (товар обязан существовать в базе);
+    произвольные URL/названия/ID отклоняются. Отдельной галочки согласия
+    и JS-маски телефона нет — текст согласия показан в форме (см. §14
+    architecture.md). Видимых label нет — поля подписаны aria-label
+    в шаблоне и placeholder'ами."""
+
+    name = forms.CharField(
+        label="Ваше имя",
+        min_length=2,
+        max_length=CONTACT_NAME_MAX_LENGTH,
+        error_messages={
+            "required": "Пожалуйста, укажите имя.",
+            "min_length": "Имя слишком короткое — уточните, пожалуйста.",
+        },
+    )
+    phone = forms.CharField(
+        label="Телефон",
+        max_length=PHONE_MAX_LENGTH,
+        error_messages={"required": "Пожалуйста, укажите телефон для звонка."},
+    )
+    source = forms.ChoiceField(
+        label="Источник",
+        choices=CallbackRequest.SOURCE_CHOICES,
+        error_messages={"invalid_choice": "Не удалось определить источник заявки."},
+    )
+    product = forms.IntegerField(required=False, min_value=1)
+    website = forms.CharField(
+        # Honeypot-ловушка для спам-ботов (как в форме заказа, этап 8):
+        # в шаблоне поле вынесено за экран, люди его не заполняют.
+        label="Ваш сайт",
+        required=False,
+        max_length=100,
+    )
+
+    def clean_phone(self):
+        phone = self.cleaned_data["phone"].strip()
+        digits = normalize_phone(phone)
+        if not (PHONE_MIN_DIGITS <= len(digits) <= PHONE_MAX_DIGITS):
+            raise forms.ValidationError(
+                "Похоже, в номере ошибка: нужно от 10 до 15 цифр. "
+                "Проверьте, пожалуйста."
+            )
+        return phone
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("website"):
+            # Отправку с заполненной ловушкой отклоняем как спам; сообщение
+            # нарочно нейтральное, без намёка на механизм защиты.
+            raise forms.ValidationError(
+                "Не удалось отправить заявку. Попробуйте ещё раз "
+                "или позвоните нам."
+            )
+
+        # Перекрёстная проверка источника и товара: подменить их браузером
+        # нельзя — для home_contacts товар запрещён, для product обязателен
+        # и обязан существовать в базе.
+        source = cleaned_data.get("source")
+        product_id = cleaned_data.get("product")
+        product = None
+        if source == CallbackRequest.SOURCE_PRODUCT:
+            if product_id:
+                product = (
+                    Product.objects.select_related("category")
+                    .filter(pk=product_id)
+                    .first()
+                )
+            if product is None:
+                raise forms.ValidationError(
+                    "Не удалось определить товар. Обновите страницу "
+                    "и попробуйте ещё раз."
+                )
+        elif source == CallbackRequest.SOURCE_HOME_CONTACTS and product_id:
+            raise forms.ValidationError(
+                "Некорректный источник заявки. Обновите страницу "
+                "и попробуйте ещё раз."
+            )
+        cleaned_data["product"] = product
+        return cleaned_data
+
+
 # --- Staff-страницы менеджера (этап 7) ----------------------------------------
 
 PROMO_FILTER_CHOICES = (
@@ -191,3 +279,39 @@ class OrderEditForm(forms.ModelForm):
 
     def clean_email(self):
         return self.cleaned_data["email"].strip().lower()
+
+
+class CallbackEditForm(forms.ModelForm):
+    """Редактирование заявки на звонок менеджером (модальное окно
+    staff-страницы «Звонки», этап 9).
+
+    Доступны имя, телефон, статус и примечание; источник, даты создания
+    и метаданные смены статуса не редактируются (метаданные проставляет
+    единый метод CallbackRequest.change_status). Поле status объявлено
+    отдельно и исключено из Meta.fields, чтобы ModelForm не записывала
+    его в экземпляр мимо change_status — смену статуса выполняет view.
+    """
+
+    status = forms.ChoiceField(
+        label="Статус", choices=CallbackRequest.STATUS_CHOICES
+    )
+
+    class Meta:
+        model = CallbackRequest
+        fields = ["name", "phone", "note"]
+        widgets = {"note": forms.Textarea(attrs={"rows": 3})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            self.fields["status"].initial = self.instance.status
+
+    def clean_phone(self):
+        phone = self.cleaned_data["phone"].strip()
+        digits = normalize_phone(phone)
+        if not (PHONE_MIN_DIGITS <= len(digits) <= PHONE_MAX_DIGITS):
+            raise forms.ValidationError(
+                "Похоже, в номере ошибка: нужно от 10 до 15 цифр. "
+                "Проверьте, пожалуйста."
+            )
+        return phone

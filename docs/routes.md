@@ -18,6 +18,7 @@
 - `/cart/promo/remove/` — удаление промокода из корзины (POST), name=`cart:promo_remove`.
 - `/orders/checkout/` — оформление заказа (GET — форма, POST — создание), name=`orders:checkout`.
 - `/orders/success/` — подтверждение последнего заказа текущей сессии (URL без ID), name=`orders:confirmation`.
+- `/orders/callback/` — публичная заявка на обратный звонок (только POST; HTMX — фрагмент формы/422, без HTMX — PRG), name=`orders:callback`.
 - `/orders/staff/orders/` — список заказов менеджера, name=`orders:staff_orders` (только staff с `orders.view_order`).
 - `/orders/staff/orders/export/` — Excel видимого набора, name=`orders:staff_orders_export`.
 - `/orders/staff/orders/<pk>/` — HTMX-фрагмент просмотра заказа, name=`orders:staff_order_detail`.
@@ -27,6 +28,11 @@
 - `/orders/staff/orders/<pk>/status/` — смена статуса из списка (POST), name=`orders:staff_order_status`.
 - `/orders/staff/customers/` — клиентская база, name=`orders:staff_customers` (только staff с `orders.view_customer`).
 - `/orders/staff/customers/export/` и `/orders/staff/customers/export/all/` — Excel найденных / всей базы, names=`orders:staff_customers_export`, `orders:staff_customers_export_all`.
+- `/orders/staff/callbacks/` — заявки на звонок, name=`orders:staff_callbacks` (только staff с `orders.view_callbackrequest`).
+- `/orders/staff/callbacks/<pk>/` — HTMX-фрагмент просмотра заявки, name=`orders:staff_callback_detail`.
+- `/orders/staff/callbacks/<pk>/edit/` — модальное редактирование (GET/POST), name=`orders:staff_callback_edit`.
+- `/orders/staff/callbacks/<pk>/delete/` — удаление (POST), name=`orders:staff_callback_delete`.
+- `/orders/staff/callbacks/<pk>/status/` — смена статуса из списка (POST), name=`orders:staff_callback_status`.
 - `/accounts/login/`, `/accounts/logout/` — вход/выход сотрудников (стандартные auth views; logout — POST-формой), names=`login`, `logout`.
 - `/sitemap.xml`, `/robots.txt` — SEO (django.contrib.sitemaps: главная, категории, товары; домен сайта задаётся в админке Sites; в robots.txt — Clean-param для рекламных меток).
 - `/yandex_a1e19283618a24b2.html` — подтверждение прав на сайт в Яндекс Вебмастере (TemplateView, держать постоянно).

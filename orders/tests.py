@@ -29,10 +29,17 @@ from openpyxl import load_workbook
 from shop.models import Category, Product, ProductVariant
 
 from . import exports, staff_services
-from .emails import MAX_ATTEMPTS, queue_order_emails
+from .emails import MAX_ATTEMPTS, queue_callback_email, queue_order_emails
 from .management.commands.backup_db import backup_sqlite
-from .forms import CheckoutForm, OrderEditForm, OrderFilterForm
+from .forms import (
+    CallbackEditForm,
+    CallbackRequestForm,
+    CheckoutForm,
+    OrderEditForm,
+    OrderFilterForm,
+)
 from .models import (
+    CallbackRequest,
     Customer,
     Order,
     OrderItem,
@@ -47,6 +54,7 @@ from .models import (
 from .services import (
     CheckoutError,
     calculate_totals,
+    create_callback_request,
     create_order,
     find_customer_by_phone,
 )
@@ -1134,16 +1142,21 @@ class EnsureManagerGroupCommandTests(TestCase):
         self.assertIn("change_order", codenames)
         self.assertIn("view_customer", codenames)
         self.assertIn("view_promocode", codenames)
+        # Заявки на звонок (этап 9): просмотр и изменение.
+        self.assertIn("view_callbackrequest", codenames)
+        self.assertIn("change_callbackrequest", codenames)
 
     def test_no_dangerous_permissions(self):
         call_command("ensure_manager_group")
         group = Group.objects.get(name="Менеджер")
         codenames = set(group.permissions.values_list("codename", flat=True))
-        # Удаление заказов, критичные настройки и пользователи — только админу.
+        # Удаление заказов и заявок, критичные настройки и пользователи —
+        # только админу.
         for forbidden in (
             "delete_order",
             "add_order",
             "delete_customer",
+            "delete_callbackrequest",
             "view_shopsettings",
             "change_shopsettings",
             "view_outgoingemail",
@@ -1172,6 +1185,10 @@ class EnsureManagerGroupCommandTests(TestCase):
         self.assertTrue(user.has_perm("orders.change_order"))
         self.assertFalse(user.has_perm("orders.delete_order"))
         self.assertFalse(user.has_perm("orders.view_shopsettings"))
+        # Заявки на звонок: просмотр и изменение есть, удаление — только админу.
+        self.assertTrue(user.has_perm("orders.view_callbackrequest"))
+        self.assertTrue(user.has_perm("orders.change_callbackrequest"))
+        self.assertFalse(user.has_perm("orders.delete_callbackrequest"))
 
 
 class StaffAccessTests(TestCase):
@@ -1900,3 +1917,890 @@ class CheckoutSpamProtectionTests(TestCase):
         # Другой IP не ограничен.
         self._post(HTTP_X_FORWARDED_FOR="203.0.113.11")
         self.assertEqual(Order.objects.count(), 1)
+
+
+# --- Этап 9: заявки на обратный звонок ----------------------------------------
+
+CALLBACK_CONTACT = {
+    "name": "Ирина",
+    "phone": "+7 (918) 222-33-44",
+}
+
+
+def make_callback(**kwargs):
+    """Тестовая заявка напрямую в БД (без письма)."""
+    defaults = dict(
+        name=CALLBACK_CONTACT["name"],
+        phone=CALLBACK_CONTACT["phone"],
+        source=CallbackRequest.SOURCE_HOME_CONTACTS,
+    )
+    defaults.update(kwargs)
+    return CallbackRequest.objects.create(**defaults)
+
+
+class CallbackRequestModelTests(TestCase):
+    """Модель заявки: умолчания, нормализация, снимок источника, смена статуса."""
+
+    @classmethod
+    def setUpTestData(cls):
+        setup_catalog(cls)
+
+    def test_defaults_on_create(self):
+        callback = make_callback()
+        self.assertEqual(callback.status, CallbackRequest.STATUS_PENDING)
+        self.assertIsNone(callback.status_changed_by)
+        self.assertIsNone(callback.status_changed_at)
+        self.assertIsNotNone(callback.created_at)
+
+    def test_phone_normalized_on_save(self):
+        callback = make_callback(phone="8 (918) 222-33-44")
+        self.assertEqual(callback.phone_normalized, "79182223344")
+
+    def test_source_display_home_contacts(self):
+        callback = make_callback()
+        self.assertEqual(callback.source_display, "Контакты главной страницы")
+
+    def test_source_display_product_uses_snapshot_name(self):
+        callback = create_callback_request(
+            source=CallbackRequest.SOURCE_PRODUCT,
+            product=self.product,
+            **CALLBACK_CONTACT,
+        )
+        self.assertEqual(callback.source_display, "Сосна крымская")
+        self.assertEqual(callback.product_name, "Сосна крымская")
+        self.assertIn("/catalog/", callback.product_path)
+
+    def test_snapshot_survives_product_deletion(self):
+        callback = create_callback_request(
+            source=CallbackRequest.SOURCE_PRODUCT,
+            product=self.product,
+            **CALLBACK_CONTACT,
+        )
+        path_before = callback.product_path
+        self.product.delete()
+        callback.refresh_from_db()
+        self.assertIsNone(callback.product)
+        self.assertEqual(callback.product_name, "Сосна крымская")
+        self.assertEqual(callback.product_path, path_before)
+        self.assertEqual(callback.source_display, "Сосна крымская")
+
+    def test_change_status_records_user_and_time(self):
+        user = User.objects.create_user(username="manager9", password="pass")
+        callback = make_callback()
+        changed = callback.change_status(
+            CallbackRequest.STATUS_PROCESSING, user=user
+        )
+        self.assertTrue(changed)
+        callback.refresh_from_db()
+        self.assertEqual(callback.status, CallbackRequest.STATUS_PROCESSING)
+        self.assertEqual(callback.status_changed_by, user)
+        self.assertIsNotNone(callback.status_changed_at)
+
+    def test_change_status_same_status_keeps_metadata(self):
+        callback = make_callback()
+        changed = callback.change_status(CallbackRequest.STATUS_PENDING, user=None)
+        self.assertFalse(changed)
+        callback.refresh_from_db()
+        self.assertIsNone(callback.status_changed_by)
+        self.assertIsNone(callback.status_changed_at)
+
+    def test_change_status_rejects_unknown_value(self):
+        callback = make_callback()
+        with self.assertRaises(ValidationError):
+            callback.change_status("hacked")
+        callback.refresh_from_db()
+        self.assertEqual(callback.status, CallbackRequest.STATUS_PENDING)
+        self.assertIsNone(callback.status_changed_at)
+
+    def test_note_edit_does_not_touch_status_metadata(self):
+        callback = make_callback()
+        callback.note = "Перезвонить после 18:00"
+        callback.save()
+        callback.refresh_from_db()
+        self.assertEqual(callback.note, "Перезвонить после 18:00")
+        self.assertIsNone(callback.status_changed_by)
+        self.assertIsNone(callback.status_changed_at)
+
+
+class CallbackRequestFormTests(TestCase):
+    """Форма заявки: оба источника, телефон, honeypot, подмена источника."""
+
+    @classmethod
+    def setUpTestData(cls):
+        setup_catalog(cls)
+
+    def form_data(self, **kwargs):
+        data = {
+            "name": CALLBACK_CONTACT["name"],
+            "phone": CALLBACK_CONTACT["phone"],
+            "source": CallbackRequest.SOURCE_HOME_CONTACTS,
+            "product": "",
+            "website": "",
+        }
+        data.update(kwargs)
+        return data
+
+    def test_valid_home_contacts(self):
+        form = CallbackRequestForm(self.form_data())
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertIsNone(form.cleaned_data["product"])
+
+    def test_valid_product_source(self):
+        form = CallbackRequestForm(
+            self.form_data(
+                source=CallbackRequest.SOURCE_PRODUCT,
+                product=str(self.product.pk),
+            )
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["product"], self.product)
+
+    def test_product_source_without_product_rejected(self):
+        form = CallbackRequestForm(
+            self.form_data(source=CallbackRequest.SOURCE_PRODUCT, product="")
+        )
+        self.assertFalse(form.is_valid())
+
+    def test_product_source_with_unknown_product_rejected(self):
+        form = CallbackRequestForm(
+            self.form_data(
+                source=CallbackRequest.SOURCE_PRODUCT, product="999999"
+            )
+        )
+        self.assertFalse(form.is_valid())
+
+    def test_home_contacts_with_product_rejected(self):
+        form = CallbackRequestForm(
+            self.form_data(product=str(self.product.pk))
+        )
+        self.assertFalse(form.is_valid())
+
+    def test_unknown_source_rejected(self):
+        form = CallbackRequestForm(self.form_data(source="hacked"))
+        self.assertFalse(form.is_valid())
+
+    def test_name_is_trimmed(self):
+        form = CallbackRequestForm(self.form_data(name="  Ирина  "))
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["name"], "Ирина")
+
+    def test_phone_digits_range_checked(self):
+        form = CallbackRequestForm(self.form_data(phone="123"))
+        self.assertFalse(form.is_valid())
+        form = CallbackRequestForm(self.form_data(phone="8 (918) 222-33-44"))
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_filled_honeypot_rejected(self):
+        form = CallbackRequestForm(self.form_data(website="http://spam.example"))
+        self.assertFalse(form.is_valid())
+
+
+class CallbackPublicViewTests(TestCase):
+    """Публичный сценарий: кнопки, HTMX и обычный POST, ошибки, антиспам."""
+
+    @classmethod
+    def setUpTestData(cls):
+        setup_catalog(cls)
+        setup_manager_email()
+
+    def setUp(self):
+        cache.clear()
+
+    def post_data(self, **kwargs):
+        data = {
+            "name": CALLBACK_CONTACT["name"],
+            "phone": CALLBACK_CONTACT["phone"],
+            "source": CallbackRequest.SOURCE_HOME_CONTACTS,
+            "product": "",
+            "website": "",
+            "next": "/",
+        }
+        data.update(kwargs)
+        return data
+
+    def product_url(self):
+        return reverse(
+            "shop:product",
+            kwargs={
+                "category_slug": self.category.slug,
+                "product_slug": self.product.slug,
+            },
+        )
+
+    def test_home_page_shows_callback_block_to_anonymous(self):
+        response = self.client.get(reverse("shop:home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Заказать звонок")
+        self.assertContains(response, "Перезвоните мне!")
+        self.assertContains(
+            response,
+            "Остались вопросы? Свяжитесь с нами по указанным контактам "
+            "или закажите звонок",
+        )
+        # Мобильный порядок колонок обратный десктопному: звонок первым.
+        self.assertContains(response, "order-1 lg:order-2")
+        self.assertContains(response, "order-2 flex flex-col items-start gap-8 text-left lg:order-1")
+        # Поля без видимых label, но с aria-label и placeholder'ами.
+        self.assertContains(response, 'placeholder="Ваше имя"')
+        self.assertContains(response, 'placeholder="+7 (000) 000-00-00"')
+        self.assertContains(response, 'aria-label="Ваше имя"')
+        self.assertContains(response, "Жду звонка")
+        self.assertContains(response, "Вы даете согласие на обработку")
+        self.assertContains(response, reverse("shop:personal_data"))
+
+    def test_product_page_shows_callback_block_to_anonymous(self):
+        response = self.client.get(self.product_url())
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Заказать звонок")
+        self.assertContains(
+            response,
+            "Нужна помощь с выбором товара? С радостью Вас проконсультируем!",
+        )
+        # Блок расположен сразу под строкой об оплате и доставке.
+        content = response.content.decode()
+        payment_line = content.index("Оплата при получении · Бесплатная доставка")
+        callback_block = content.index("Нужна помощь с выбором товара?")
+        self.assertLess(payment_line, callback_block)
+
+    def test_successful_post_creates_request_and_manager_email(self):
+        response = self.client.post(reverse("orders:callback"), self.post_data())
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        callback = CallbackRequest.objects.get()
+        self.assertEqual(callback.name, CALLBACK_CONTACT["name"])
+        self.assertEqual(callback.source, CallbackRequest.SOURCE_HOME_CONTACTS)
+        self.assertEqual(callback.status, CallbackRequest.STATUS_PENDING)
+        self.assertIsNone(callback.status_changed_by)
+        email = OutgoingEmail.objects.get()
+        self.assertEqual(email.kind, OutgoingEmail.KIND_CALLBACK)
+        self.assertEqual(email.to, MANAGER_EMAIL)
+        self.assertEqual(email.key, f"callback:{callback.pk}:manager")
+        self.assertEqual(email.order_number, "")
+        self.assertEqual(email.callback, callback)
+        self.assertEqual(email.status, OutgoingEmail.STATUS_PENDING)
+
+    def test_product_source_saved_with_snapshot(self):
+        self.client.post(
+            reverse("orders:callback"),
+            self.post_data(
+                source=CallbackRequest.SOURCE_PRODUCT,
+                product=str(self.product.pk),
+                next=self.product_url(),
+            ),
+        )
+        callback = CallbackRequest.objects.get()
+        self.assertEqual(callback.product, self.product)
+        self.assertEqual(callback.product_name, "Сосна крымская")
+        self.assertEqual(callback.product_path, self.product_url())
+
+    def test_htmx_success_returns_trigger_and_fresh_form(self):
+        response = self.client.post(
+            reverse("orders:callback"),
+            self.post_data(),
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["HX-Trigger"], "callback:success")
+        # Свежая пустая форма: введённые значения не возвращаются.
+        self.assertNotContains(response, CALLBACK_CONTACT["name"])
+        self.assertContains(response, "Перезвоните мне!")
+        self.assertEqual(CallbackRequest.objects.count(), 1)
+
+    def test_htmx_invalid_returns_422_and_keeps_input(self):
+        response = self.client.post(
+            reverse("orders:callback"),
+            self.post_data(phone="123"),
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertContains(
+            response, "Похоже, в номере ошибка", status_code=422
+        )
+        # Введённое имя не потеряно.
+        self.assertContains(
+            response, f'value="{CALLBACK_CONTACT["name"]}"', status_code=422
+        )
+        self.assertEqual(CallbackRequest.objects.count(), 0)
+        self.assertEqual(OutgoingEmail.objects.count(), 0)
+
+    def test_invalid_post_redirects_without_creation(self):
+        response = self.client.post(
+            reverse("orders:callback"), self.post_data(phone="123")
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(CallbackRequest.objects.count(), 0)
+        self.assertEqual(OutgoingEmail.objects.count(), 0)
+
+    def test_filled_honeypot_creates_nothing(self):
+        response = self.client.post(
+            reverse("orders:callback"),
+            self.post_data(website="http://spam.example"),
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertContains(
+            response, "Не удалось отправить заявку", status_code=422
+        )
+        self.assertEqual(CallbackRequest.objects.count(), 0)
+        self.assertEqual(OutgoingEmail.objects.count(), 0)
+
+    @override_settings(CALLBACK_RATE_LIMIT=3)
+    def test_rate_limit_blocks_after_threshold(self):
+        ip = "203.0.113.20"
+        for _ in range(3):
+            self.client.post(
+                reverse("orders:callback"),
+                self.post_data(),
+                HTTP_X_FORWARDED_FOR=ip,
+            )
+        self.assertEqual(CallbackRequest.objects.count(), 3)
+        # Четвёртая отправка за окно — отказ, заявка и письмо не создаются.
+        response = self.client.post(
+            reverse("orders:callback"),
+            self.post_data(),
+            HTTP_HX_REQUEST="true",
+            HTTP_X_FORWARDED_FOR=ip,
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertContains(
+            response, "Слишком много заявок подряд", status_code=422
+        )
+        self.assertEqual(CallbackRequest.objects.count(), 3)
+        self.assertEqual(OutgoingEmail.objects.count(), 3)
+        # Другой IP не ограничен.
+        self.client.post(
+            reverse("orders:callback"),
+            self.post_data(),
+            HTTP_X_FORWARDED_FOR="203.0.113.21",
+        )
+        self.assertEqual(CallbackRequest.objects.count(), 4)
+
+    def test_csrf_required(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        response = csrf_client.post(reverse("orders:callback"), self.post_data())
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(CallbackRequest.objects.count(), 0)
+
+    def test_get_redirects_home_without_creation(self):
+        response = self.client.get(reverse("orders:callback"))
+        self.assertRedirects(response, reverse("shop:home"), fetch_redirect_response=False)
+        self.assertEqual(CallbackRequest.objects.count(), 0)
+
+    def test_external_next_not_followed(self):
+        response = self.client.post(
+            reverse("orders:callback"),
+            self.post_data(next="http://evil.example/steal"),
+        )
+        self.assertRedirects(
+            response, reverse("shop:home"), fetch_redirect_response=False
+        )
+        self.assertEqual(CallbackRequest.objects.count(), 1)
+
+    def test_missing_manager_email_still_creates_request(self):
+        solo = ShopSettings.get_solo()
+        solo.manager_email = ""
+        solo.save()
+        with self.assertLogs("orders.mail", level="WARNING") as cm:
+            self.client.post(reverse("orders:callback"), self.post_data())
+        self.assertEqual(CallbackRequest.objects.count(), 1)
+        self.assertEqual(OutgoingEmail.objects.count(), 0)
+        self.assertTrue(any("Email менеджера не настроен" in m for m in cm.output))
+
+    def test_creation_is_atomic(self):
+        # Ошибка постановки письма откатывает и заявку.
+        with mock.patch(
+            "orders.services.queue_callback_email", side_effect=RuntimeError("boom")
+        ):
+            with self.assertRaises(RuntimeError):
+                create_callback_request(
+                    source=CallbackRequest.SOURCE_HOME_CONTACTS,
+                    **CALLBACK_CONTACT,
+                )
+        self.assertEqual(CallbackRequest.objects.count(), 0)
+        self.assertEqual(OutgoingEmail.objects.count(), 0)
+
+    def test_no_smtp_in_request_and_command_sends_afterwards(self):
+        with mock.patch(
+            "orders.emails.EmailMultiAlternatives.send"
+        ) as send_mock:
+            self.client.post(reverse("orders:callback"), self.post_data())
+            send_mock.assert_not_called()
+        email = OutgoingEmail.objects.get()
+        self.assertEqual(email.status, OutgoingEmail.STATUS_PENDING)
+        # Существующая команда отправляет callback-письмо как обычно.
+        with mock.patch(
+            "orders.emails.EmailMultiAlternatives.send"
+        ) as send_mock:
+            call_command("send_order_emails")
+            send_mock.assert_called_once()
+        email.refresh_from_db()
+        self.assertEqual(email.status, OutgoingEmail.STATUS_SENT)
+        self.assertIsNotNone(email.sent_at)
+
+
+class CallbackEmailQueueTests(TestCase):
+    """Письмо менеджеру о заявке: постановка, содержимое, идемпотентность."""
+
+    def setUp(self):
+        setup_catalog(self)
+        setup_manager_email()
+
+    def test_single_manager_email_queued(self):
+        callback = create_callback_request(
+            source=CallbackRequest.SOURCE_HOME_CONTACTS, **CALLBACK_CONTACT
+        )
+        emails = list(OutgoingEmail.objects.all())
+        self.assertEqual(len(emails), 1)
+        email = emails[0]
+        self.assertEqual(email.kind, OutgoingEmail.KIND_CALLBACK)
+        self.assertEqual(email.get_kind_display(), "Заявка на звонок")
+        self.assertEqual(email.to, MANAGER_EMAIL)
+        self.assertEqual(email.key, f"callback:{callback.pk}:manager")
+        self.assertEqual(email.order_number, "")
+        self.assertEqual(email.reference, f"заявка #{callback.pk}")
+        self.assertEqual(email.attempts, 0)
+        self.assertIsNone(email.next_attempt_at)
+
+    def test_email_contains_contacts_date_and_source(self):
+        callback = create_callback_request(
+            source=CallbackRequest.SOURCE_PRODUCT,
+            product=self.product,
+            **CALLBACK_CONTACT,
+        )
+        email = OutgoingEmail.objects.get()
+        date = timezone.localtime(callback.created_at).strftime("%d.%m.%Y %H:%M")
+        for body in (email.body_text, email.body_html):
+            self.assertIn(CALLBACK_CONTACT["name"], body)
+            self.assertIn(CALLBACK_CONTACT["phone"], body)
+            self.assertIn(date, body)
+            self.assertIn("Сосна крымская", body)
+            self.assertIn(callback.product_path, body)
+        self.assertIn(f"№{callback.pk}", email.subject)
+        # Письмо с контактами главной называет источник словами.
+        home_callback = create_callback_request(
+            source=CallbackRequest.SOURCE_HOME_CONTACTS, **CALLBACK_CONTACT
+        )
+        home_email = OutgoingEmail.objects.get(callback=home_callback)
+        self.assertIn("Контакты главной страницы", home_email.body_text)
+
+    def test_queue_idempotent_by_key(self):
+        callback = create_callback_request(
+            source=CallbackRequest.SOURCE_HOME_CONTACTS, **CALLBACK_CONTACT
+        )
+        queue_callback_email(callback)
+        self.assertEqual(OutgoingEmail.objects.count(), 1)
+
+    def test_temporary_error_schedules_retry(self):
+        create_callback_request(
+            source=CallbackRequest.SOURCE_HOME_CONTACTS, **CALLBACK_CONTACT
+        )
+        with mock.patch(
+            "orders.emails.EmailMultiAlternatives.send",
+            side_effect=OSError("сеть недоступна"),
+        ):
+            call_command("send_order_emails")
+        email = OutgoingEmail.objects.get()
+        self.assertEqual(email.status, OutgoingEmail.STATUS_PENDING)
+        self.assertEqual(email.attempts, 1)
+        self.assertIsNotNone(email.next_attempt_at)
+
+
+class CallbackFlowLoggingTests(TestCase):
+    """Логи заявки и её письма: события фиксируются без персональных данных."""
+
+    def setUp(self):
+        setup_catalog(self)
+        setup_manager_email()
+        cache.clear()
+
+    def post_data(self, **kwargs):
+        data = {
+            "name": CALLBACK_CONTACT["name"],
+            "phone": CALLBACK_CONTACT["phone"],
+            "source": CallbackRequest.SOURCE_HOME_CONTACTS,
+            "product": "",
+            "website": "",
+            "next": "/",
+        }
+        data.update(kwargs)
+        return data
+
+    def test_creation_logged_without_personal_data(self):
+        with self.assertLogs("orders.flow", level="INFO") as cm:
+            self.client.post(reverse("orders:callback"), self.post_data())
+        joined = "\n".join(cm.output)
+        self.assertIn("Отправка формы заявки на звонок", joined)
+        self.assertIn("Создана заявка на звонок #", joined)
+        self.assertIn(CallbackRequest.SOURCE_HOME_CONTACTS, joined)
+        self.assertNotIn(CALLBACK_CONTACT["name"], joined)
+        self.assertNotIn("222-33-44", joined)
+
+    def test_validation_refusal_logged_without_personal_data(self):
+        with self.assertLogs("orders.flow", level="INFO") as cm:
+            self.client.post(
+                reverse("orders:callback"), self.post_data(phone="123")
+            )
+        joined = "\n".join(cm.output)
+        self.assertIn("форма не прошла валидацию", joined)
+        self.assertNotIn(CALLBACK_CONTACT["name"], joined)
+        self.assertNotIn("222-33-44", joined)
+
+    def test_rate_limit_logged_as_warning(self):
+        with override_settings(CALLBACK_RATE_LIMIT=1):
+            ip = "203.0.113.30"
+            self.client.post(
+                reverse("orders:callback"),
+                self.post_data(),
+                HTTP_X_FORWARDED_FOR=ip,
+            )
+            with self.assertLogs("orders.flow", level="WARNING") as cm:
+                self.client.post(
+                    reverse("orders:callback"),
+                    self.post_data(),
+                    HTTP_X_FORWARDED_FOR=ip,
+                )
+        self.assertTrue(any("превышен лимит отправок" in m for m in cm.output))
+
+    def test_queue_and_send_logged_with_request_id_without_personal_data(self):
+        with self.assertLogs("orders.mail", level="INFO") as cm:
+            callback = create_callback_request(
+                source=CallbackRequest.SOURCE_HOME_CONTACTS, **CALLBACK_CONTACT
+            )
+        joined = "\n".join(cm.output)
+        self.assertIn(f"заявка на звонок #{callback.pk}", joined)
+        self.assertNotIn(CALLBACK_CONTACT["name"], joined)
+        self.assertNotIn("222-33-44", joined)
+
+        with self.assertLogs("orders.mail", level="INFO") as cm:
+            with mock.patch("orders.emails.EmailMultiAlternatives.send"):
+                call_command("send_order_emails")
+        joined = "\n".join(cm.output)
+        self.assertIn("Отправлено письмо", joined)
+        self.assertIn(f"заявка #{callback.pk}", joined)
+        self.assertNotIn(CALLBACK_CONTACT["name"], joined)
+        self.assertNotIn("222-33-44", joined)
+
+
+class CallbackEmailAdminTests(TestCase):
+    """Админка «Исходящие письма»: callback-письма наравне с заказными."""
+
+    @classmethod
+    def setUpTestData(cls):
+        setup_catalog(cls)
+        setup_manager_email()
+        cls.order = create_order(
+            lines=[(cls.variant.pk, 1)], promo_code=None, **CONTACT
+        )
+        cls.callback = create_callback_request(
+            source=CallbackRequest.SOURCE_HOME_CONTACTS, **CALLBACK_CONTACT
+        )
+        cls.admin = make_staff_user("admin9", superuser=True)
+
+    def test_changelist_shows_callback_and_order_emails(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("admin:orders_outgoingemail_changelist"))
+        self.assertEqual(response.status_code, 200)
+        # Callback-письмо видно со своей связью, заказные — с номером заказа.
+        self.assertContains(response, f"заявка #{self.callback.pk}")
+        self.assertContains(response, "Заявка на звонок")
+        self.assertContains(response, self.order.number)
+
+    def test_search_by_callback_id(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(
+            reverse("admin:orders_outgoingemail_changelist"),
+            {"q": str(self.callback.pk)},
+        )
+        self.assertContains(response, f"заявка #{self.callback.pk}")
+
+    def test_search_by_order_number_still_works(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(
+            reverse("admin:orders_outgoingemail_changelist"),
+            {"q": self.order.number},
+        )
+        self.assertContains(response, self.order.number)
+
+    def test_change_page_renders_for_callback_email(self):
+        email = OutgoingEmail.objects.get(kind=OutgoingEmail.KIND_CALLBACK)
+        self.client.force_login(self.admin)
+        response = self.client.get(
+            reverse("admin:orders_outgoingemail_change", args=[email.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, f"Заявка на звонок #{self.callback.pk}")
+
+    def test_change_page_survives_callback_deletion(self):
+        email = OutgoingEmail.objects.get(kind=OutgoingEmail.KIND_CALLBACK)
+        self.callback.delete()
+        email.refresh_from_db()
+        self.assertIsNone(email.callback)
+        self.client.force_login(self.admin)
+        response = self.client.get(
+            reverse("admin:orders_outgoingemail_change", args=[email.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_requeue_failed_callback_email(self):
+        email = OutgoingEmail.objects.get(kind=OutgoingEmail.KIND_CALLBACK)
+        email.status = OutgoingEmail.STATUS_FAILED
+        email.attempts = MAX_ATTEMPTS
+        email.last_error = "SMTP недоступен"
+        email.save()
+        self.client.force_login(self.admin)
+        self.client.post(
+            reverse("admin:orders_outgoingemail_changelist"),
+            {"action": "requeue", "_selected_action": [email.pk]},
+            follow=True,
+        )
+        email.refresh_from_db()
+        self.assertEqual(email.status, OutgoingEmail.STATUS_PENDING)
+        self.assertEqual(email.attempts, 0)
+        self.assertEqual(email.last_error, "")
+
+
+class StaffCallbacksViewTests(TestCase):
+    """Staff-страница «Звонки»: доступ, список, CRUD, статусы, пагинация."""
+
+    @classmethod
+    def setUpTestData(cls):
+        setup_catalog(cls)
+        setup_manager_email()
+        cls.callback = create_callback_request(
+            source=CallbackRequest.SOURCE_HOME_CONTACTS, **CALLBACK_CONTACT
+        )
+        cls.manager = make_staff_user("manager", manager=True)
+        cls.admin = make_staff_user("admin9", superuser=True)
+        cls.regular = User.objects.create_user(username="regular9", password="pass")
+
+    def test_anonymous_redirected_to_login(self):
+        response = self.client.get(reverse("orders:staff_callbacks"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response.url)
+
+    def test_regular_user_forbidden(self):
+        self.client.force_login(self.regular)
+        self.assertEqual(
+            self.client.get(reverse("orders:staff_callbacks")).status_code, 403
+        )
+
+    def test_staff_without_permission_forbidden(self):
+        staff_no_perms = User.objects.create_user(
+            username="helper9", password="pass", is_staff=True
+        )
+        self.client.force_login(staff_no_perms)
+        self.assertEqual(
+            self.client.get(reverse("orders:staff_callbacks")).status_code, 403
+        )
+        # Мутации тоже закрыты.
+        self.assertEqual(
+            self.client.post(
+                reverse("orders:staff_callback_status", args=[self.callback.pk]),
+                {"status": CallbackRequest.STATUS_COMPLETED},
+            ).status_code,
+            403,
+        )
+
+    def test_manager_sees_list_with_all_columns(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("orders:staff_callbacks"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Звонки")
+        self.assertContains(response, CALLBACK_CONTACT["name"])
+        self.assertContains(response, CALLBACK_CONTACT["phone"])
+        self.assertContains(response, "Контакты главной страницы")
+        self.assertContains(response, "Ожидание")
+        self.assertContains(response, "noindex, nofollow")
+        # Менеджеру доступны смена статуса и редактирование, удаление — нет.
+        self.assertContains(response, f'aria-label="Статус заявки №{self.callback.pk}"')
+        self.assertContains(response, f'aria-label="Редактировать заявку №{self.callback.pk}"')
+        self.assertNotContains(response, f'aria-label="Удалить заявку №{self.callback.pk}"')
+
+    def test_admin_sees_delete_button(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("orders:staff_callbacks"))
+        self.assertContains(response, f'aria-label="Удалить заявку №{self.callback.pk}"')
+
+    def test_menu_link_visible_by_permission(self):
+        # Менеджер видит пункт «Звонки» в боковом меню.
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("shop:home"))
+        self.assertContains(response, reverse("orders:staff_callbacks"))
+        # Пользователь без права — не видит.
+        staff_no_perms = User.objects.create_user(
+            username="helper10", password="pass", is_staff=True
+        )
+        self.client.force_login(staff_no_perms)
+        response = self.client.get(reverse("shop:home"))
+        self.assertNotContains(response, reverse("orders:staff_callbacks"))
+
+    def test_detail_fragment_shows_all_fields(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("orders:staff_callback_detail", args=[self.callback.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, CALLBACK_CONTACT["name"])
+        self.assertContains(response, CALLBACK_CONTACT["phone"])
+        self.assertContains(response, "Контакты главной страницы")
+        self.assertContains(response, "статус не менялся")
+
+    def test_edit_get_returns_form_partial(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(
+            reverse("orders:staff_callback_edit", args=[self.callback.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Редактирование заявки")
+        self.assertContains(response, CALLBACK_CONTACT["name"])
+
+    def test_edit_post_updates_fields_and_records_status_change(self):
+        self.client.force_login(self.manager)
+        response = self.client.post(
+            reverse("orders:staff_callback_edit", args=[self.callback.pk]),
+            {
+                "name": "Ирина Петрова",
+                "phone": "+7 (918) 000-11-22",
+                "note": "Перезвонить вечером",
+                "status": CallbackRequest.STATUS_PROCESSING,
+            },
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response["HX-Trigger"], "staff:reload")
+        self.callback.refresh_from_db()
+        self.assertEqual(self.callback.name, "Ирина Петрова")
+        self.assertEqual(self.callback.phone, "+7 (918) 000-11-22")
+        self.assertEqual(self.callback.phone_normalized, "79180001122")
+        self.assertEqual(self.callback.note, "Перезвонить вечером")
+        self.assertEqual(self.callback.status, CallbackRequest.STATUS_PROCESSING)
+        self.assertEqual(self.callback.status_changed_by, self.manager)
+        self.assertIsNotNone(self.callback.status_changed_at)
+
+    def test_edit_post_same_status_keeps_metadata(self):
+        self.client.force_login(self.manager)
+        response = self.client.post(
+            reverse("orders:staff_callback_edit", args=[self.callback.pk]),
+            {
+                "name": CALLBACK_CONTACT["name"],
+                "phone": CALLBACK_CONTACT["phone"],
+                "note": "Только примечание",
+                "status": CallbackRequest.STATUS_PENDING,
+            },
+        )
+        self.assertEqual(response.status_code, 204)
+        self.callback.refresh_from_db()
+        self.assertEqual(self.callback.note, "Только примечание")
+        self.assertIsNone(self.callback.status_changed_by)
+        self.assertIsNone(self.callback.status_changed_at)
+
+    def test_edit_post_cannot_change_source_or_metadata(self):
+        self.client.force_login(self.manager)
+        created_before = self.callback.created_at
+        response = self.client.post(
+            reverse("orders:staff_callback_edit", args=[self.callback.pk]),
+            {
+                "name": CALLBACK_CONTACT["name"],
+                "phone": CALLBACK_CONTACT["phone"],
+                "note": "",
+                "status": CallbackRequest.STATUS_PENDING,
+                # Попытка подменить служебные поля:
+                "source": CallbackRequest.SOURCE_PRODUCT,
+                "product_name": "Подделка",
+                "status_changed_by": self.manager.pk,
+                "status_changed_at": "2020-01-01 00:00",
+                "created_at": "2020-01-01 00:00",
+            },
+        )
+        self.assertEqual(response.status_code, 204)
+        self.callback.refresh_from_db()
+        self.assertEqual(self.callback.source, CallbackRequest.SOURCE_HOME_CONTACTS)
+        self.assertEqual(self.callback.product_name, "")
+        self.assertIsNone(self.callback.status_changed_by)
+        self.assertIsNone(self.callback.status_changed_at)
+        self.assertEqual(self.callback.created_at, created_before)
+
+    def test_edit_post_invalid_returns_422(self):
+        self.client.force_login(self.manager)
+        response = self.client.post(
+            reverse("orders:staff_callback_edit", args=[self.callback.pk]),
+            {
+                "name": "",
+                "phone": "123",
+                "note": "",
+                "status": CallbackRequest.STATUS_PENDING,
+            },
+        )
+        self.assertEqual(response.status_code, 422)
+        self.callback.refresh_from_db()
+        self.assertEqual(self.callback.name, CALLBACK_CONTACT["name"])
+
+    def test_quick_status_change_records_user_and_time(self):
+        self.client.force_login(self.manager)
+        response = self.client.post(
+            reverse("orders:staff_callback_status", args=[self.callback.pk]),
+            {"status": CallbackRequest.STATUS_COMPLETED},
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response["HX-Trigger"], "staff:reload")
+        self.callback.refresh_from_db()
+        self.assertEqual(self.callback.status, CallbackRequest.STATUS_COMPLETED)
+        self.assertEqual(self.callback.status_changed_by, self.manager)
+        self.assertIsNotNone(self.callback.status_changed_at)
+
+    def test_quick_status_rejects_unknown_value(self):
+        self.client.force_login(self.manager)
+        response = self.client.post(
+            reverse("orders:staff_callback_status", args=[self.callback.pk]),
+            {"status": "hacked"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.callback.refresh_from_db()
+        self.assertEqual(self.callback.status, CallbackRequest.STATUS_PENDING)
+
+    def test_manager_cannot_delete(self):
+        self.client.force_login(self.manager)
+        response = self.client.post(
+            reverse("orders:staff_callback_delete", args=[self.callback.pk])
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(CallbackRequest.objects.filter(pk=self.callback.pk).exists())
+
+    def test_admin_deletes_and_keeps_email(self):
+        emails_before = OutgoingEmail.objects.count()
+        self.assertGreater(emails_before, 0)
+        self.client.force_login(self.admin)
+        next_url = reverse("orders:staff_callbacks") + "?page=1"
+        response = self.client.post(
+            reverse("orders:staff_callback_delete", args=[self.callback.pk]),
+            {"next": next_url},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, next_url)
+        self.assertFalse(CallbackRequest.objects.filter(pk=self.callback.pk).exists())
+        # Письмо очереди остаётся (связь SET_NULL).
+        self.assertEqual(OutgoingEmail.objects.count(), emails_before)
+
+    def test_delete_external_next_not_followed(self):
+        self.client.force_login(self.admin)
+        response = self.client.post(
+            reverse("orders:staff_callback_delete", args=[self.callback.pk]),
+            {"next": "http://evil.example/"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("orders:staff_callbacks"))
+
+    def test_pagination_50_per_page(self):
+        make_callback()  # вторая заявка — setUpTestData уже создал одну
+        CallbackRequest.objects.bulk_create(
+            CallbackRequest(
+                name=f"Гость {i}",
+                phone="+7 (900) 000-00-00",
+                source=CallbackRequest.SOURCE_HOME_CONTACTS,
+            )
+            for i in range(54)
+        )
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("orders:staff_callbacks"))
+        self.assertContains(response, "Страница 1 из 2")
+        response = self.client.get(reverse("orders:staff_callbacks"), {"page": 2})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Страница 2 из 2")

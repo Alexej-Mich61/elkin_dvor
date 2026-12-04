@@ -1,0 +1,69 @@
+{% comment %}
+  Виджет «Заказать звонок» (этап 9): кнопка с иконкой телефона + модальное
+  окно с формой + окно-подтверждение. Параметры:
+    source — 'home_contacts' или 'product' (серверно проверяемый источник);
+    product — объект товара (обязателен при source='product');
+    button_class — классы кнопки (по умолчанию btn-primary).
+  Alpine отвечает только за окна и блокировку повторного click на время
+  отправки; отправку выполняет HTMX (без JS — обычный POST с PRG-редиректом).
+  Используется на страницах, где виджет ровно один (id #callback-form-slot).
+{% endcomment %}
+<div x-data="{
+        callbackOpen: false,
+        callbackSuccessOpen: false,
+        sending: false,
+        openCallback() { this.sending = false; this.callbackOpen = true; },
+        closeCallback() { this.callbackOpen = false; this.$refs.callbackButton.focus(); },
+        closeSuccess() { this.callbackSuccessOpen = false; this.$refs.callbackButton.focus(); }
+     }"
+     @callback:success.window="callbackOpen = false; callbackSuccessOpen = true"
+     @htmx:before-request="sending = true"
+     @htmx:after-swap="sending = false"
+     @htmx:response-error="sending = false"
+     @htmx:send-error="sending = false">
+    <button type="button" x-ref="callbackButton" @click="openCallback()"
+            class="{{ button_class|default:'btn btn-primary rounded-full px-8 text-base' }}">
+        {% include 'includes/icon.html' with icon='phone' class_name='w-5 h-5' %}
+        Заказать звонок
+    </button>
+
+    <!-- Окно с формой: закрытие крестиком, Escape и кликом по backdrop;
+         при открытии фокус переходит на поле имени. text-base-content
+         обязателен: .modal наследует цвет текста секции (на главной —
+         светлый text-cream), и без явного цвета заголовок и placeholder'ы
+         сливаются с фоном окна. -->
+    <div class="modal" :class="callbackOpen && 'modal-open'" role="dialog"
+         aria-modal="true" aria-label="Заказать обратный звонок"
+         @keydown.escape.window="if (callbackOpen) closeCallback()">
+        <div class="modal-box relative max-w-md text-base-content">
+            <button type="button" @click="closeCallback()" aria-label="Закрыть окно заявки"
+                    class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2">
+                {% include 'includes/icon.html' with icon='x' class_name='w-5 h-5' %}
+            </button>
+            <div id="callback-form-slot" aria-live="polite"
+                 x-effect="if (callbackOpen) $nextTick(() => { const input = $el.querySelector('input[name=name]'); if (input) input.focus({ preventScroll: true }); })">
+                {% include 'orders/partials/callback_form.html' %}
+            </div>
+        </div>
+        <div class="modal-backdrop">
+            <button type="button" @click="closeCallback()" aria-label="Закрыть окно заявки">Закрыть</button>
+        </div>
+    </div>
+
+    <!-- Окно-подтверждение после успешной отправки. -->
+    <div class="modal" :class="callbackSuccessOpen && 'modal-open'" role="alertdialog"
+         aria-modal="true" aria-label="Заявка отправлена"
+         @keydown.escape.window="if (callbackSuccessOpen) closeSuccess()">
+        <div class="modal-box relative max-w-md text-center text-base-content">
+            <button type="button" @click="closeSuccess()" aria-label="Закрыть уведомление"
+                    class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2">
+                {% include 'includes/icon.html' with icon='x' class_name='w-5 h-5' %}
+            </button>
+            <h3 class="text-xl font-black">Заявка отправлена!</h3>
+            <p class="mt-2 font-semibold text-base-content/70">Мы скоро Вам перезвоним.</p>
+        </div>
+        <div class="modal-backdrop">
+            <button type="button" @click="closeSuccess()" aria-label="Закрыть уведомление">Закрыть</button>
+        </div>
+    </div>
+</div>

@@ -24,3 +24,18 @@
 сумма) при каждом пересчёте; суммы — только через `orders/services.calculate_totals`;
 заказ создаётся `orders/services.create_order` в короткой транзакции с
 историческим снимком контактов и позиций (миграция `orders.0002_customer_order_orderitem_and_more`).
+
+Заявки на обратный звонок (этап 9, миграция `orders.0004_...`):
+- `CallbackRequest` — имя, телефон + нормализованный телефон, источник
+  (`home_contacts`/`product`, проверяется сервером), снимок товара
+  (`product` FK `SET_NULL` + `product_name`/`product_path` — переживают
+  удаление товара), статус `pending/processing/completed`
+  («Ожидание»/«На обработке»/«Завершен», при создании — «Ожидание»),
+  примечание сотрудника, `status_changed_by` (`User`, `SET_NULL`) и
+  `status_changed_at`. Смена статуса — только через `change_status()`
+  (фиксирует сотрудника и время фактической смены; тот же статус метаданные
+  не трогает). Покупателя (Customer) заявка не создаёт.
+- `OutgoingEmail` расширен: FK `callback` (`SET_NULL`), тип `callback`
+  («Заявка на звонок»), ключ `callback:<id>:manager`, пустой `order_number`
+  у таких писем; свойство `reference` — «заказ ЁД-…» или «заявка #N»
+  для логов и админки.

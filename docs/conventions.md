@@ -22,10 +22,11 @@
 - Процесс заказа логируется всегда (dev и prod) logger'ом `orders.flow`
   (используют `cart/views.py`, `cart/services.py`, `orders/views.py`,
   `orders/services.py`) в консоль и `logs/order.log`: добавление/изменение
-  корзины, промокод, оформление, создание заказа, отказы и ошибки.
+  корзины, промокод, оформление, создание заказа, заявки на звонок
+  (попытка/отказ/создание с ID и источником), отказы и ошибки.
   Ротация ежесуточно в полночь: текущий день пишется в `order.log`,
   прошлые дни — в `order.log.ГГГГ-ММ-ДД` (30 копий), как у `mail.log`.
-  В логе — события, суммы и номер заказа; персональных данных
+  В логе — события, суммы, номер заказа и ID заявки; персональных данных
   (имя, телефон, адрес, email) нет.
 - Стили: править только `theme/static_src/src/styles.css`; сборку доводить до
   `theme/static/css/dist/` (команды в `AGENTS.md`). Классы Tailwind/daisyUI — в шаблонах.
@@ -81,6 +82,25 @@
   (`CHECKOUT_RATE_LIMIT`/`CHECKOUT_RATE_WINDOW` в settings, счётчик в локальном
   кэше процесса; за proxy IP — из X-Forwarded-For). Реальным покупателям оба
   барьера не видны.
+- Заявки на звонок (этап 9): публичный POST — только `/orders/callback/`;
+  форма `CallbackRequestForm` (honeypot + лимит `CALLBACK_RATE_LIMIT`/
+  `CALLBACK_RATE_WINDOW`, по умолчанию 10/час с IP — тот же механизм, что у
+  заказа). Источник серверно проверяемый: только `home_contacts` (без товара)
+  или `product` (товар обязан существовать); название и путь товара
+  сохраняются снимком. Статусы строго `pending` «Ожидание» / `processing`
+  «На обработке» / `completed` «Завершен»; смена статуса — только через
+  `CallbackRequest.change_status()` (и быстрый select, и форма редактирования):
+  он фиксирует `status_changed_by`/`status_changed_at` при фактической смене,
+  save без смены статуса метаданные не трогает. Письмо менеджеру — одно, через
+  общую очередь `OutgoingEmail` (тип `callback`, ключ `callback:<id>:manager`,
+  пустой `order_number`); в логах вместо номера заказа — ID заявки
+  (`OutgoingEmail.reference`), имена/телефоны/тела писем не логируются.
+  Кнопка и модалки — общий include `includes/callback_widget.html` (Alpine —
+  только окна и блокировка повторного click, HTMX — отправка; успех — свежая
+  форма + `HX-Trigger: callback:success`). Виджет ровно один на странице
+  (id `#callback-form-slot`). Модалкам на тёмных секциях обязателен явный
+  `text-base-content` на `.modal-box` — daisyUI `.modal` наследует цвет
+  текста секции, и светлый `text-cream` делает текст окна невидимым.
 - Production-настройки безопасности (этап 8) живут в settings под `if not DEBUG`
   и переопределяются через `.env`: `SECURE_SSL_REDIRECT`, `SESSION_COOKIE_SECURE`,
   `CSRF_COOKIE_SECURE`, `SECURE_HSTS_*`, `SECURE_PROXY_SSL_HEADER`. Для проверки

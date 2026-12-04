@@ -144,6 +144,13 @@
                             {% include 'includes/icon.html' with icon='clipboard-solid' class_name='w-6 h-6' %}
                             Заказы
                         </a>
+                        {% if perms.orders.view_callbackrequest %}
+                            <a href="{% url 'orders:staff_callbacks' %}" @click="drawerOpen = false"
+                               class="flex items-center gap-3 rounded-xl px-3 py-3 font-bold transition hover:bg-base-200">
+                                {% include 'includes/icon.html' with icon='phone-solid' class_name='w-6 h-6' %}
+                                Звонки
+                            </a>
+                        {% endif %}
                         <a href="{% url 'orders:staff_customers' %}" @click="drawerOpen = false"
                            class="flex items-center gap-3 rounded-xl px-3 py-3 font-bold transition hover:bg-base-200">
                             {% include 'includes/icon.html' with icon='users-solid' class_name='w-6 h-6' %}

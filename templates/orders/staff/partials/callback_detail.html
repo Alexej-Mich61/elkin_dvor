@@ -1,0 +1,54 @@
+{# Контент модального окна «Просмотр заявки» (HTMX-фрагмент). Только чтение. #}
+
+<h3 class="text-lg font-black">Заявка на звонок №{{ callback.pk }}</h3>
+<p class="mt-1 text-sm font-semibold text-base-content/60">
+    {{ callback.created_at|date:'d.m.Y H:i' }}
+    <span class="mx-1">·</span>
+    <span class="badge badge-sm
+        {% if callback.status == 'completed' %}badge-success{% elif callback.status == 'processing' %}badge-info{% else %}badge-warning{% endif %}">
+        {{ callback.get_status_display }}
+    </span>
+</p>
+
+<div class="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+    <div>
+        <p class="text-xs font-bold uppercase text-base-content/50">Посетитель</p>
+        <p class="mt-0.5 font-bold">{{ callback.name }}</p>
+        <p>{{ callback.phone }}</p>
+    </div>
+    <div>
+        <p class="text-xs font-bold uppercase text-base-content/50">Источник</p>
+        <p class="mt-0.5 font-semibold">{{ callback.source_display }}</p>
+        {% if callback.product_path %}
+            <p class="text-xs text-base-content/60">{{ callback.product_path }}</p>
+        {% endif %}
+    </div>
+    <div>
+        <p class="text-xs font-bold uppercase text-base-content/50">Кто изменил статус</p>
+        <p class="mt-0.5 font-semibold">
+            {% if callback.status_changed_by %}
+                {{ callback.status_changed_by.get_full_name|default:callback.status_changed_by.username }}
+            {% else %}
+                — (статус не менялся)
+            {% endif %}
+        </p>
+    </div>
+    <div>
+        <p class="text-xs font-bold uppercase text-base-content/50">Дата смены статуса</p>
+        <p class="mt-0.5 font-semibold">
+            {% if callback.status_changed_at %}
+                {{ callback.status_changed_at|date:'d.m.Y H:i' }}
+            {% else %}
+                —
+            {% endif %}
+        </p>
+    </div>
+    <div class="sm:col-span-2">
+        <p class="text-xs font-bold uppercase text-base-content/50">Примечание сотрудника</p>
+        <p class="mt-0.5 whitespace-pre-line font-semibold">{{ callback.note|default:'—' }}</p>
+    </div>
+</div>
+
+<div class="modal-action">
+    <button type="button" @click="viewOpen = false" class="btn btn-sm rounded-full">Закрыть</button>
+</div>

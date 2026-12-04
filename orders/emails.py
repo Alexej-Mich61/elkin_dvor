@@ -1,8 +1,9 @@
-"""Почтовая очередь: построение писем о заказе, их постановка в очередь
-и отправка обработчиком (этап 6).
+"""Почтовая очередь: построение писем о заказе и о заявке на звонок (этап 9),
+их постановка в очередь и отправка обработчиком (этап 6).
 
 Жизненный цикл: create_order в одной транзакции создаёт заказ и две записи
-OutgoingEmail (покупателю и менеджеру). SMTP в транзакции нет — отправляет
+OutgoingEmail (покупателю и менеджеру); create_callback_request — заявку
+и одно письмо менеджеру. SMTP в транзакции нет — отправляет
 management-команда send_order_emails, которую периодически запускает
 планировщик ОС (на Windows — send_emails.bat / Планировщик заданий).
 
@@ -16,7 +17,8 @@ management-команда send_order_emails, которую периодичес
   допустим, потеря письма — нет (см. docs/architecture.md §10).
 
 Лог — logger «orders.mail»: консоль + logs/mail.log (настройка в settings).
-Без секретов: логируем получателя, номер заказа и результат, не тело письма.
+Без секретов и персональных данных: логируем получателя, номер заказа
+или ID заявки (OutgoingEmail.reference) и результат, не тело письма.
 """
 import logging
 import smtplib
@@ -53,6 +55,11 @@ TEMPLATE_BY_KIND = {
         "orders/emails/order_manager_subject.txt",
         "orders/emails/order_manager.txt",
         "orders/emails/order_manager.html",
+    ),
+    OutgoingEmail.KIND_CALLBACK: (
+        "orders/emails/callback_manager_subject.txt",
+        "orders/emails/callback_manager.txt",
+        "orders/emails/callback_manager.html",
     ),
 }
 
@@ -143,6 +150,71 @@ def queue_order_emails(order):
     return fresh
 
 
+# --- Письмо о заявке на звонок (этап 9) --------------------------------------
+
+
+def callback_email_context(callback):
+    """Контекст шаблонов письма о заявке: дата, контакты и источник."""
+    return {
+        "callback": callback,
+        "date": timezone.localtime(callback.created_at).strftime("%d.%m.%Y %H:%M"),
+        "source_display": callback.source_display,
+        "shop_name": SHOP_CONTACTS["SHOP_NAME"],
+    }
+
+
+def build_callback_email(callback, recipient):
+    """Собирает не сохранённую запись OutgoingEmail о заявке на звонок."""
+    subject_template, text_template, html_template = TEMPLATE_BY_KIND[
+        OutgoingEmail.KIND_CALLBACK
+    ]
+    context = callback_email_context(callback)
+    return OutgoingEmail(
+        callback=callback,
+        order_number="",
+        kind=OutgoingEmail.KIND_CALLBACK,
+        key=f"callback:{callback.pk}:manager",
+        to=recipient,
+        subject=render_to_string(subject_template, context).strip(),
+        body_text=render_to_string(text_template, context),
+        body_html=render_to_string(html_template, context),
+    )
+
+
+def queue_callback_email(callback):
+    """Ставит письмо менеджеру о заявке в очередь. Вызывается внутри
+    транзакции создания заявки: откат заявки уносит и запись письма.
+
+    Письмо создаётся, только если задан email менеджера в настройках
+    магазина; иначе заявка остаётся без письма, а в лог уходит
+    предупреждение без персональных данных. Уже существующий ключ
+    пропускается — повторная постановка невозможна."""
+    manager_email = ShopSettings.get_solo().manager_email
+    if not manager_email:
+        logger.warning(
+            "Email менеджера не настроен (админка → Настройки магазина): "
+            "письмо о заявке на звонок #%s магазину не поставлено в очередь.",
+            callback.pk,
+        )
+        return []
+
+    mail = build_callback_email(callback, manager_email)
+    if OutgoingEmail.objects.filter(key=mail.key).exists():
+        logger.warning(
+            "Письмо о заявке на звонок #%s уже есть в очереди — пропущено.",
+            callback.pk,
+        )
+        return []
+    mail.save()
+    logger.info(
+        "В очереди письмо «%s» для %s (заявка на звонок #%s).",
+        mail.subject,
+        mail.to,
+        callback.pk,
+    )
+    return [mail]
+
+
 # --- Обработка очереди (management-команда send_order_emails) ---------------
 
 def reclaim_stale_sending(now=None, stale_after=STALE_SENDING):
@@ -220,10 +292,10 @@ def send_outgoing_email(mail, now=None):
             mail.status = OutgoingEmail.STATUS_FAILED
             mail.next_attempt_at = None
             logger.error(
-                "Письмо #%s (%s, заказ %s) для %s НЕ отправлено: %s",
+                "Письмо #%s (%s, %s) для %s НЕ отправлено: %s",
                 mail.pk,
                 mail.get_kind_display(),
-                mail.order_number,
+                mail.reference,
                 mail.to,
                 mail.last_error,
             )
@@ -231,11 +303,11 @@ def send_outgoing_email(mail, now=None):
             mail.status = OutgoingEmail.STATUS_PENDING
             mail.next_attempt_at = now + RETRY_DELAY
             logger.warning(
-                "Временная ошибка отправки письма #%s (%s, заказ %s) для %s: %s. "
+                "Временная ошибка отправки письма #%s (%s, %s) для %s: %s. "
                 "Попытка %s из %s, следующая через %s мин.",
                 mail.pk,
                 mail.get_kind_display(),
-                mail.order_number,
+                mail.reference,
                 mail.to,
                 mail.last_error,
                 mail.attempts,
@@ -247,10 +319,10 @@ def send_outgoing_email(mail, now=None):
         mail.sent_at = now
         mail.last_error = ""
         logger.info(
-            "Отправлено письмо #%s (%s, заказ %s) для %s.",
+            "Отправлено письмо #%s (%s, %s) для %s.",
             mail.pk,
             mail.get_kind_display(),
-            mail.order_number,
+            mail.reference,
             mail.to,
         )
     mail.save(

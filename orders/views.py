@@ -1,4 +1,4 @@
-"""Оформление заказа и подтверждение (этап 5).
+"""Оформление заказа, подтверждение и заявка на обратный звонок (этап 9).
 
 Views тонкие: проверка корзины и формы, вызов сервиса создания заказа,
 очистка корзины после успешного commit и редиректы. Повторный submit
@@ -6,6 +6,8 @@ Views тонкие: проверка корзины и формы, вызов с
 и одноразового checkout-token в сессии (см. docs/architecture.md §9).
 Ход оформления логируется logger'ом «orders.flow» (файл logs/order.log)
 без персональных данных: фиксируем события, суммы и номер заказа.
+Публичная заявка на звонок (callback_request) — тот же подход: HTMX-формы
+с ошибками 422, PRG-fallback, антиспам (honeypot + лимит с IP).
 """
 import json
 import logging
@@ -15,14 +17,15 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.cache import cache
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils import timezone
 
 from cart.services import Cart
 from shop.context_processors import contacts as shop_contacts
 
-from .forms import CheckoutForm
+from .forms import CallbackRequestForm, CheckoutForm
 from .models import Order
-from .services import CheckoutError, create_order
+from .services import CheckoutError, create_callback_request, create_order
 
 logger = logging.getLogger("orders.flow")
 
@@ -42,10 +45,10 @@ def _client_ip(request):
     return request.META.get("REMOTE_ADDR", "")
 
 
-def _checkout_rate_limited(request):
-    """Простая защита формы заказа от спам-рассылки (этап 8): не больше
-    CHECKOUT_RATE_LIMIT отправок формы за CHECKOUT_RATE_WINDOW секунд
-    с одного IP (второй барьер после honeypot-поля в форме).
+def _rate_limited(request, *, key_prefix, limit, window):
+    """Простая защита публичных форм от спам-рассылки: не больше limit
+    отправок за window секунд с одного IP (второй барьер после
+    honeypot-поля в форме).
 
     Счётчик — в локальном кэше процесса: при нескольких worker'ах лимит
     фактически умножается на их число, для MVP это приемлемо
@@ -53,19 +56,41 @@ def _checkout_rate_limited(request):
     ip = _client_ip(request)
     if not ip:
         return False
-    key = f"checkout-rate:{ip}"
+    key = f"{key_prefix}:{ip}"
     attempts = cache.get(key)
     if attempts is None:
-        cache.set(key, 1, settings.CHECKOUT_RATE_WINDOW)
+        cache.set(key, 1, window)
         return False
-    if attempts >= settings.CHECKOUT_RATE_LIMIT:
+    if attempts >= limit:
         return True
     try:
         cache.incr(key)
     except ValueError:
         # Ключ истёк между get и incr — начинаем окно заново.
-        cache.set(key, 1, settings.CHECKOUT_RATE_WINDOW)
+        cache.set(key, 1, window)
     return False
+
+
+def _checkout_rate_limited(request):
+    """Лимит отправок формы заказа (этап 8): CHECKOUT_RATE_LIMIT за
+    CHECKOUT_RATE_WINDOW секунд с одного IP."""
+    return _rate_limited(
+        request,
+        key_prefix="checkout-rate",
+        limit=settings.CHECKOUT_RATE_LIMIT,
+        window=settings.CHECKOUT_RATE_WINDOW,
+    )
+
+
+def _callback_rate_limited(request):
+    """Лимит отправок формы заявки на звонок (этап 9): CALLBACK_RATE_LIMIT
+    за CALLBACK_RATE_WINDOW секунд с одного IP."""
+    return _rate_limited(
+        request,
+        key_prefix="callback-rate",
+        limit=settings.CALLBACK_RATE_LIMIT,
+        window=settings.CALLBACK_RATE_WINDOW,
+    )
 
 
 def checkout(request):
@@ -221,3 +246,108 @@ def order_confirmation(request):
         "orders/order_success.html",
         {"order": order, "order_card_json": json.dumps(card, ensure_ascii=False)},
     )
+
+
+# --- Заявка на обратный звонок (этап 9) --------------------------------------
+
+# Ответ при превышении антиспам-лимита: нейтральный, с живым каналом связи.
+CALLBACK_RATE_LIMIT_MESSAGE = (
+    "Слишком много заявок подряд. Пожалуйста, позвоните нам — ответим сразу."
+)
+
+
+def _callback_next_url(request):
+    """Внутренний путь возврата из скрытого поля next. Внешние и
+    протокол-относительные URL не принимаем (защита от open redirect)."""
+    next_url = request.POST.get("next", "")
+    if next_url.startswith("/") and not next_url.startswith("//"):
+        return next_url
+    return reverse("shop:home")
+
+
+def _callback_form_response(request, form, *, next_url, status, extra=None):
+    """HTMX-фрагмент формы заявки: ошибки 422 либо свежая форма после успеха."""
+    context = {"form": form, "next": next_url}
+    if extra:
+        context.update(extra)
+    return render(request, "orders/partials/callback_form.html", context, status=status)
+
+
+def callback_request(request):
+    """Публичная отправка заявки на звонок. Только POST.
+
+    HTMX: ошибки — фрагмент формы со статусом 422 (swap разрешён в
+    htmx-config), успех — свежая пустая форма + HX-Trigger callback:success
+    (Alpine закрывает форму и открывает уведомление «Заявка отправлена!»).
+    Без HTMX — обычный PRG: редирект на исходную страницу с messages.
+    Ход отправки логируется logger'ом «orders.flow» без персональных данных.
+    """
+    if request.method != "POST":
+        return redirect("shop:home")
+
+    is_htmx = request.headers.get("HX-Request") == "true"
+    next_url = _callback_next_url(request)
+    logger.info(
+        "Отправка формы заявки на звонок (источник: %s).",
+        str(request.POST.get("source", ""))[:20],
+    )
+
+    form = CallbackRequestForm(request.POST)
+    if _callback_rate_limited(request):
+        logger.warning(
+            "Заявка на звонок: превышен лимит отправок формы с одного IP "
+            "(антиспам)."
+        )
+        form.add_error(None, CALLBACK_RATE_LIMIT_MESSAGE)
+    elif form.is_valid():
+        try:
+            callback = create_callback_request(
+                name=form.cleaned_data["name"],
+                phone=form.cleaned_data["phone"],
+                source=form.cleaned_data["source"],
+                product=form.cleaned_data["product"],
+            )
+        except Exception:
+            # Неожиданный сбой (БД, шаблоны писем и т.п.): фиксируем в логе
+            # процесса заказа — стандартный обработчик 500 его не сохраняет
+            # в файл (в production консольный handler Django отключён).
+            logger.exception(
+                "Ошибка при создании заявки на звонок (источник: %s).",
+                form.cleaned_data["source"],
+            )
+            raise
+        logger.info(
+            "Создана заявка на звонок #%s (источник: %s).",
+            callback.pk,
+            callback.source,
+        )
+        if is_htmx:
+            # Свежая пустая форма взамен заполненной (очистка) + событие:
+            # Alpine закроет форму и покажет «Заявка отправлена!».
+            response = _callback_form_response(
+                request,
+                CallbackRequestForm(),
+                next_url=next_url,
+                status=200,
+                extra={
+                    "source": form.cleaned_data["source"],
+                    "product": form.cleaned_data["product"],
+                },
+            )
+            response["HX-Trigger"] = "callback:success"
+            return response
+        messages.success(request, "Заявка отправлена! Мы скоро Вам перезвоним.")
+        return redirect(next_url)
+    else:
+        logger.info("Заявка на звонок: форма не прошла валидацию: %s", form.errors)
+
+    # Отказ (валидация, honeypot или антиспам-лимит): ни заявка, ни письмо
+    # не создаются.
+    if is_htmx:
+        return _callback_form_response(request, form, next_url=next_url, status=422)
+    first_error = next(iter(form.errors.values()), [None])[0]
+    messages.error(
+        request,
+        first_error or "Не удалось отправить заявку. Попробуйте ещё раз.",
+    )
+    return redirect(next_url)

@@ -26,6 +26,7 @@ from .models import Customer, Order
 
 ORDERS_PER_PAGE = 50
 CUSTOMERS_PER_PAGE = 50
+CALLBACKS_PER_PAGE = 50
 # Потолок «последних N записей» без фильтров — снимается фильтром/поиском.
 DEFAULT_LIMIT = 100
 

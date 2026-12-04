@@ -8,6 +8,7 @@
 from django.contrib import admin
 from django.db.models import Count
 from django.utils import timezone
+from django.utils.text import Truncator
 
 from . import exports, staff_services
 from .models import (
@@ -158,23 +159,29 @@ class CustomerAdmin(admin.ModelAdmin):
 
 @admin.register(OutgoingEmail)
 class OutgoingEmailAdmin(admin.ModelAdmin):
-    """Исходящая почта: только для чтения; failed возвращается в очередь действием."""
+    """Исходящая почта: только для чтения; failed возвращается в очередь действием.
+
+    Письма заказов и заявок на звонок (этап 9) показываются наравне:
+    связь — номер заказа либо «Заявка #ID»; поиск по ID заявки —
+    точным числом в строке поиска."""
 
     list_display = (
         "subject",
         "to",
-        "order_number",
         "kind",
+        "reference",
         "status",
         "attempts",
         "next_attempt_at",
         "sent_at",
+        "last_error_short",
         "created_at",
     )
     list_filter = ("status", "kind")
     search_fields = ("to", "subject", "order_number")
     readonly_fields = (
         "order",
+        "callback",
         "order_number",
         "kind",
         "key",
@@ -191,6 +198,26 @@ class OutgoingEmailAdmin(admin.ModelAdmin):
         "updated_at",
     )
     actions = ("requeue",)
+
+    @admin.display(description="Связь")
+    def reference(self, obj):
+        return obj.reference
+
+    @admin.display(description="Последняя ошибка")
+    def last_error_short(self, obj):
+        return Truncator(obj.last_error).chars(60) if obj.last_error else "—"
+
+    def get_search_results(self, request, queryset, search_term):
+        """Дополнительно ищем точное совпадение по ID заявки: письмо о заявке
+        находится её номером, заказные письма — по-прежнему номером заказа."""
+        queryset, use_distinct = super().get_search_results(
+            request, queryset, search_term
+        )
+        if search_term.isdigit():
+            queryset = queryset | self.model.objects.filter(
+                callback__pk=int(search_term)
+            )
+        return queryset, use_distinct
 
     @admin.action(description="Вернуть выбранные письма в очередь")
     def requeue(self, request, queryset):

@@ -1,4 +1,4 @@
-"""Промокоды, покупатели и заказы.
+"""Промокоды, покупатели, заказы и заявки на обратный звонок.
 
 Код промокода — только цифры и буквы (латиница или кириллица), без
 спецсимволов. В хранилище код всегда нормализован: обрезанные пробелы
@@ -9,6 +9,10 @@
 изменение каталога или карточки покупателя старый заказ не переписывает.
 Статусы заказа согласованы с владельцем: «выполняется» (ставится
 автоматически при создании), «выполнен» и «отменён» — вручную в админке.
+
+Заявка на звонок (этап 9) хранит снимок источника (название и путь
+товара) и метаданные смены статуса; создаётся вместе с письмом менеджеру
+в общей почтовой очереди.
 """
 import re
 from decimal import Decimal
@@ -407,6 +411,137 @@ def build_order_number(order_pk, year):
     return f"ЁД-{year}-{order_pk:06d}"
 
 
+# --- Заявки на обратный звонок (этап 9) --------------------------------------
+
+
+class CallbackRequest(models.Model):
+    """Заявка посетителя на обратный звонок.
+
+    Создаётся с публичных кнопок «Заказать звонок» (контакты главной и
+    карточка товара). Покупателя (Customer) не создаёт и с клиентской
+    базой не связывается. Источник серверно проверяемый: снимок названия
+    и пути товара сохраняется, чтобы удаление или переименование товара
+    не стирало происхождение заявки. См. docs/architecture.md §6."""
+
+    STATUS_PENDING = "pending"
+    STATUS_PROCESSING = "processing"
+    STATUS_COMPLETED = "completed"
+    STATUS_CHOICES = (
+        (STATUS_PENDING, "Ожидание"),
+        (STATUS_PROCESSING, "На обработке"),
+        (STATUS_COMPLETED, "Завершен"),
+    )
+
+    SOURCE_HOME_CONTACTS = "home_contacts"
+    SOURCE_PRODUCT = "product"
+    SOURCE_CHOICES = (
+        (SOURCE_HOME_CONTACTS, "Контакты главной страницы"),
+        (SOURCE_PRODUCT, "Страница товара"),
+    )
+
+    name = models.CharField("Имя", max_length=CONTACT_NAME_MAX_LENGTH)
+    phone = models.CharField("Телефон", max_length=PHONE_MAX_LENGTH)
+    phone_normalized = models.CharField(
+        "Нормализованный телефон",
+        max_length=PHONE_MAX_LENGTH,
+        db_index=True,
+        editable=False,
+        help_text="Только цифры, российская «8» приведена к «7».",
+    )
+    source = models.CharField(
+        "Источник",
+        max_length=20,
+        choices=SOURCE_CHOICES,
+        editable=False,
+        help_text="Откуда отправлена заявка; проверяется сервером, "
+        "произвольные значения отклоняются.",
+    )
+    product = models.ForeignKey(
+        "shop.Product",
+        verbose_name="Товар",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="callback_requests",
+        editable=False,
+        help_text="Связь служебная: удаление товара заявку не стирает — "
+        "название и путь сохранены снимком.",
+    )
+    # Снимок товара на момент заявки: переживает удаление/переименование.
+    product_name = models.CharField(
+        "Название товара (снимок)", max_length=255, blank=True, editable=False
+    )
+    product_path = models.CharField(
+        "Путь страницы товара (снимок)", max_length=255, blank=True, editable=False
+    )
+    status = models.CharField(
+        "Статус",
+        max_length=16,
+        choices=STATUS_CHOICES,
+        default=STATUS_PENDING,
+        db_index=True,
+        help_text="При создании всегда «Ожидание»; дальше меняется менеджером. "
+        "Переходы между любыми статусами разрешены.",
+    )
+    note = models.TextField("Примечание сотрудника", blank=True)
+    status_changed_by = models.ForeignKey(
+        "auth.User",
+        verbose_name="Кто изменил статус",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="callback_status_changes",
+        editable=False,
+    )
+    status_changed_at = models.DateTimeField(
+        "Дата и время смены статуса", null=True, blank=True, editable=False
+    )
+    created_at = models.DateTimeField("Создана", auto_now_add=True)
+    updated_at = models.DateTimeField("Обновлена", auto_now=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+        verbose_name = "Заявка на звонок"
+        verbose_name_plural = "Заявки на звонок"
+
+    def save(self, *args, **kwargs):
+        self.phone_normalized = normalize_phone(self.phone)
+        super().save(*args, **kwargs)
+
+    @property
+    def source_display(self):
+        """Источник для показа: для товара — его исторический снимок названия."""
+        if self.source == self.SOURCE_PRODUCT:
+            return self.product_name or "Страница товара"
+        return "Контакты главной страницы"
+
+    def change_status(self, new_status, *, user=None):
+        """Единая смена статуса для списка и формы редактирования.
+
+        При фактической смене записывает сотрудника и время; повторное
+        сохранение того же статуса метаданные не перезаписывает.
+        Неизвестный статус отклоняется."""
+        if new_status not in dict(self.STATUS_CHOICES):
+            raise ValidationError({"status": "Неизвестный статус заявки."})
+        if new_status == self.status:
+            return False
+        self.status = new_status
+        self.status_changed_by = user
+        self.status_changed_at = timezone.now()
+        self.save(
+            update_fields=[
+                "status",
+                "status_changed_by",
+                "status_changed_at",
+                "updated_at",
+            ]
+        )
+        return True
+
+    def __str__(self):
+        return f"Заявка на звонок #{self.pk}"
+
+
 # --- Почтовая очередь (этап 6) -----------------------------------------------
 
 EMAIL_MAX_LENGTH = 254
@@ -456,9 +591,11 @@ class OutgoingEmail(models.Model):
 
     KIND_CUSTOMER = "customer"
     KIND_MANAGER = "manager"
+    KIND_CALLBACK = "callback"
     KIND_CHOICES = (
         (KIND_CUSTOMER, "Покупателю"),
         (KIND_MANAGER, "Менеджеру"),
+        (KIND_CALLBACK, "Заявка на звонок"),
     )
 
     STATUS_PENDING = "pending"
@@ -482,9 +619,21 @@ class OutgoingEmail(models.Model):
         editable=False,
         help_text="Связь служебная: удаление заказа запись письма не стирает.",
     )
-    # Снимок номера: письмо остаётся идентифицируемым даже после удаления заказа.
+    # Связь с заявкой на звонок (этап 9) — такая же служебная, как и с заказом.
+    callback = models.ForeignKey(
+        CallbackRequest,
+        verbose_name="Заявка на звонок",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="outgoing_emails",
+        editable=False,
+        help_text="Связь служебная: удаление заявки запись письма не стирает.",
+    )
+    # Снимок номера: письмо остаётся идентифицируемым даже после удаления
+    # заказа. Для писем о заявке на звонок пусто — там идентификатор заявки.
     order_number = models.CharField(
-        "Номер заказа", max_length=32, editable=False, db_index=True
+        "Номер заказа", max_length=32, blank=True, editable=False, db_index=True
     )
     kind = models.CharField(
         "Тип", max_length=16, choices=KIND_CHOICES, editable=False
@@ -525,6 +674,16 @@ class OutgoingEmail(models.Model):
         ordering = ("-created_at",)
         verbose_name = "Исходящее письмо"
         verbose_name_plural = "Исходящие письма"
+
+    @property
+    def reference(self):
+        """Идентификатор письма для логов и админки: номер заказа либо ID
+        заявки на звонок (этап 9). Без персональных данных."""
+        if self.order_number:
+            return f"заказ {self.order_number}"
+        if self.callback_id:
+            return f"заявка #{self.callback_id}"
+        return "без связи"
 
     def __str__(self):
         return f"{self.subject} → {self.to}"

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Заявка на звонок №{{ callback.pk }}</title>
+</head>
+<body style="margin:0; padding:0; background-color:#f4f4f4; font-family:Arial, Helvetica, sans-serif; color:#1f2937;">
+  <div style="max-width:600px; margin:0 auto; padding:24px 16px;">
+    <div style="background:#1f2937; color:#ffffff; border-radius:12px 12px 0 0; padding:20px 24px;">
+      <div style="font-size:18px; font-weight:bold;">Заявка на обратный звонок</div>
+      <div style="font-size:14px; opacity:.85;">№{{ callback.pk }} · {{ date }}</div>
+    </div>
+    <div style="background:#ffffff; padding:24px; border:1px solid #e5e7eb; border-top:none; border-radius:0 0 12px 12px;">
+      <table style="width:100%; border-collapse:collapse; font-size:14px; margin:0 0 16px;">
+        <tr>
+          <td style="padding:4px 0; color:#6b7280; width:140px;">Имя</td>
+          <td style="padding:4px 0;"><strong>{{ callback.name }}</strong></td>
+        </tr>
+        <tr>
+          <td style="padding:4px 0; color:#6b7280;">Телефон</td>
+          <td style="padding:4px 0;">{{ callback.phone }}</td>
+        </tr>
+        <tr>
+          <td style="padding:4px 0; color:#6b7280;">Источник</td>
+          <td style="padding:4px 0;">{{ source_display }}</td>
+        </tr>
+        {% if callback.product_path %}
+        <tr>
+          <td style="padding:4px 0; color:#6b7280;">Страница товара</td>
+          <td style="padding:4px 0;">{{ callback.product_path }}</td>
+        </tr>
+        {% endif %}
+      </table>
+      <p style="margin:0; font-size:13px; color:#6b7280;">
+        Перезвоните посетителю как можно скорее. Заявка ждёт обработки
+        на странице «Звонки» в кабинете сотрудника.
+        Письмо сформировано автоматически (магазин «{{ shop_name }}»).
+      </p>
+    </div>
+  </div>
+</body>
+</html>

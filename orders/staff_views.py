@@ -1,4 +1,4 @@
-"""Staff-страницы менеджера и администратора (этап 7).
+"""Staff-страницы менеджера и администратора (этапы 7 и 9).
 
 Views тонкие: фильтры/поиск/статистика/пагинация — orders.staff_services,
 Excel-файлы — orders.exports. Здесь — только HTTP: разбор запроса, вызов
@@ -6,6 +6,8 @@ Excel-файлы — orders.exports. Здесь — только HTTP: разб�
 
 Доступ: авторизованный + is_staff + соответствующее разрешение модели.
 Группа «Менеджер» наполняется командой ensure_manager_group (см. AGENTS.md).
+Страницы: «Заказы», «Клиентская база» и «Звонки» (заявки на обратный
+звонок, этап 9).
 """
 import functools
 
@@ -16,8 +18,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from .forms import OrderEditForm, OrderFilterForm
-from .models import Customer, Order
+from .forms import CallbackEditForm, OrderEditForm, OrderFilterForm
+from .models import CallbackRequest, Customer, Order
 from . import exports, staff_services
 
 # Имя HTMX-события: страница слушает его и перезагружает список —
@@ -240,3 +242,94 @@ def customers_export_all(request):
     rows = staff_services.build_customer_rows(Customer.objects.all())
     wb = exports.customers_workbook(rows)
     return exports.excel_response(wb, exports.export_filename("клиенты_все"))
+
+
+# --- Заявки на звонок (этап 9) -------------------------------------------------
+
+
+@staff_permission_required("orders.view_callbackrequest")
+def callbacks_list(request):
+    """Список заявок от новых к старым: пагинация по 50, модальные окна
+    просмотра/редактирования/удаления, быстрая смена статуса в строке."""
+    callbacks = list(
+        CallbackRequest.objects.select_related("status_changed_by")
+    )
+    page = staff_services.paginate(
+        callbacks, request.GET.get("page"), staff_services.CALLBACKS_PER_PAGE
+    )
+    return render(
+        request,
+        "orders/staff/callbacks_list.html",
+        {
+            "page": page,
+            "status_choices": CallbackRequest.STATUS_CHOICES,
+        },
+    )
+
+
+@staff_permission_required("orders.view_callbackrequest")
+def callback_detail(request, pk: int):
+    """Контент модального окна «Просмотр» заявки (HTMX-фрагмент)."""
+    callback = get_object_or_404(
+        CallbackRequest.objects.select_related("status_changed_by"), pk=pk
+    )
+    return render(
+        request,
+        "orders/staff/partials/callback_detail.html",
+        {"callback": callback},
+    )
+
+
+@staff_permission_required("orders.change_callbackrequest")
+def callback_edit(request, pk: int):
+    """Модальное окно «Редактирование» заявки: GET — форма, POST — сохранение.
+
+    Правятся имя, телефон, примечание и статус; источник, даты создания
+    и метаданные смены статуса не редактируются. Смена статуса идёт через
+    единый метод change_status — как и быстрый select в списке: только он
+    фиксирует сотрудника и время фактической смены. Успех — 204 + событие
+    перезагрузки списка; ошибки валидации — фрагмент с формой, статус 422."""
+    callback = get_object_or_404(CallbackRequest, pk=pk)
+    if request.method == "POST":
+        form = CallbackEditForm(request.POST, instance=callback)
+        if form.is_valid():
+            # Контакты и примечание — напрямую; статус — только через
+            # change_status (форма его в экземпляр не записывает).
+            form.save()
+            callback.change_status(form.cleaned_data["status"], user=request.user)
+            return _reload_response()
+        status = 422
+    else:
+        form = CallbackEditForm(instance=callback)
+        status = 200
+    return render(
+        request,
+        "orders/staff/partials/callback_form.html",
+        {"form": form, "callback": callback},
+        status=status,
+    )
+
+
+@staff_permission_required("orders.change_callbackrequest")
+@require_POST
+def callback_status(request, pk: int):
+    """Быстрая смена статуса заявки прямо в списке (select с hx-post)."""
+    callback = get_object_or_404(CallbackRequest, pk=pk)
+    status = request.POST.get("status", "")
+    if status not in dict(CallbackRequest.STATUS_CHOICES):
+        return HttpResponse(status=400)
+    callback.change_status(status, user=request.user)
+    return _reload_response()
+
+
+@staff_permission_required("orders.delete_callbackrequest")
+@require_POST
+def callback_delete(request, pk: int):
+    """Удаление заявки из списка (с окном-подтверждением). Обычный POST:
+    после удаления — возврат на список, письма очереди сохраняются."""
+    callback = get_object_or_404(CallbackRequest, pk=pk)
+    callback.delete()
+    next_url = request.POST.get("next")
+    if next_url and next_url.startswith("/"):
+        return redirect(next_url)
+    return redirect("orders:staff_callbacks")

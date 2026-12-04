@@ -113,6 +113,11 @@ LOGOUT_REDIRECT_URL = "shop:home"
 CHECKOUT_RATE_LIMIT = int(os.getenv("CHECKOUT_RATE_LIMIT", "30"))
 CHECKOUT_RATE_WINDOW = int(os.getenv("CHECKOUT_RATE_WINDOW", "3600"))
 
+# Антиспам формы заявки на звонок (этап 9): тот же механизм, что у заказа,
+# но со своим лимитом — заявка короче заказа, злоупотреблять проще.
+CALLBACK_RATE_LIMIT = int(os.getenv("CALLBACK_RATE_LIMIT", "10"))
+CALLBACK_RATE_WINDOW = int(os.getenv("CALLBACK_RATE_WINDOW", "3600"))
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",

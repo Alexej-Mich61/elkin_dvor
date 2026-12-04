@@ -1,0 +1,82 @@
+{# Контент модального окна «Редактирование заявки» (HTMX-фрагмент). #}
+{# Правятся имя, телефон, статус и примечание; источник и даты — только чтение. #}
+{# Смену статуса фиксирует единый метод change_status (сотрудник и время). #}
+
+<h3 class="text-lg font-black">Редактирование заявки №{{ callback.pk }}</h3>
+<p class="mt-1 text-sm font-semibold text-base-content/60">
+    {{ callback.created_at|date:'d.m.Y H:i' }}
+    <span class="mx-1">·</span>
+    {{ callback.source_display }}{% if callback.product_path %} ({{ callback.product_path }}){% endif %}
+</p>
+
+<form hx-post="{% url 'orders:staff_callback_edit' callback.pk %}"
+      hx-target="#callback-edit-content" novalidate>
+    {% csrf_token %}
+
+    {% if form.non_field_errors %}
+        <div class="mt-3 rounded-xl bg-error/10 px-4 py-3 text-sm font-semibold text-error">
+            {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+        </div>
+    {% endif %}
+
+    <div class="mt-4 grid gap-4 sm:grid-cols-2">
+        <div>
+            <label for="edit-callback-name" class="mb-1 block text-sm font-bold">
+                Имя <span class="text-error" aria-hidden="true">*</span>
+            </label>
+            <input type="text" id="edit-callback-name" name="name" required
+                   maxlength="{{ form.name.field.max_length }}"
+                   value="{{ form.name.value|default:'' }}"
+                   aria-invalid="{% if form.name.errors %}true{% else %}false{% endif %}"
+                   class="input input-bordered input-sm w-full{% if form.name.errors %} input-error{% endif %}">
+            {% if form.name.errors %}
+                <p class="mt-1 text-xs font-semibold text-error">{{ form.name.errors.0 }}</p>
+            {% endif %}
+        </div>
+        <div>
+            <label for="edit-callback-phone" class="mb-1 block text-sm font-bold">
+                Телефон <span class="text-error" aria-hidden="true">*</span>
+            </label>
+            <input type="tel" id="edit-callback-phone" name="phone" required
+                   maxlength="{{ form.phone.field.max_length }}"
+                   value="{{ form.phone.value|default:'' }}"
+                   aria-invalid="{% if form.phone.errors %}true{% else %}false{% endif %}"
+                   class="input input-bordered input-sm w-full{% if form.phone.errors %} input-error{% endif %}">
+            {% if form.phone.errors %}
+                <p class="mt-1 text-xs font-semibold text-error">{{ form.phone.errors.0 }}</p>
+            {% endif %}
+        </div>
+        <div>
+            <label for="edit-callback-status" class="mb-1 block text-sm font-bold">Статус</label>
+            <select id="edit-callback-status" name="status"
+                    class="select select-bordered select-sm w-full">
+                {% for value, label in form.status.field.choices %}
+                    <option value="{{ value }}" {% if form.status.value == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="sm:col-span-2">
+            <label for="edit-callback-note" class="mb-1 block text-sm font-bold">Примечание сотрудника</label>
+            <textarea id="edit-callback-note" name="note" rows="3"
+                      class="textarea textarea-bordered w-full{% if form.note.errors %} textarea-error{% endif %}">{{ form.note.value|default:'' }}</textarea>
+            {% if form.note.errors %}
+                <p class="mt-1 text-xs font-semibold text-error">{{ form.note.errors.0 }}</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Метаданные смены статуса — только чтение: их проставляет сервер. -->
+    <div class="mt-4 rounded-xl bg-base-200/60 px-4 py-3 text-xs font-semibold text-base-content/60">
+        {% if callback.status_changed_by %}
+            Статус менял {{ callback.status_changed_by.get_full_name|default:callback.status_changed_by.username }}
+            {% if callback.status_changed_at %}{{ callback.status_changed_at|date:'d.m.Y H:i' }}{% endif %}.
+        {% else %}
+            Статус ещё не менялся — заявка ждёт обработки.
+        {% endif %}
+    </div>
+
+    <div class="modal-action">
+        <button type="submit" class="btn btn-primary btn-sm rounded-full px-6">Сохранить</button>
+        <button type="button" @click="editOpen = false" class="btn btn-outline btn-sm rounded-full">Отмена</button>
+    </div>
+</form>

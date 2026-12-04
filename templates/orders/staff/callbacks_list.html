@@ -1,0 +1,182 @@
+{% extends 'base.html' %}
+
+{% block title %}Звонки — {{ SHOP_NAME }}{% endblock %}
+{% block robots_meta %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+
+{% block content %}
+<div x-data="{ viewOpen: false, editOpen: false, delOpen: false, delUrl: '', delId: '' }"
+     @staff:reload.window="window.location.reload()">
+    <div class="container mx-auto px-4 py-8">
+        <h1 class="text-3xl font-black sm:text-4xl">Звонки</h1>
+        <p class="mt-2 text-sm font-semibold text-base-content/60">
+            Заявки посетителей на обратный звонок — от новых к старым.
+        </p>
+
+        <!-- Список заявок: компактная таблица с горизонтальной прокруткой. -->
+        <div class="mt-6 overflow-x-auto rounded-2xl border border-base-300 bg-white">
+            <table class="table table-sm min-w-[1100px]">
+                <thead>
+                    <tr class="text-xs uppercase text-base-content/50">
+                        <th>Дата</th>
+                        <th>Источник</th>
+                        <th>Имя</th>
+                        <th>Телефон</th>
+                        <th>Статус</th>
+                        <th>Примечание</th>
+                        <th>Кто изменил статус</th>
+                        <th>Дата смены статуса</th>
+                        <th class="text-right">Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for callback in page.items %}
+                        <tr class="align-top text-sm hover:bg-base-200/50">
+                            <td class="whitespace-nowrap text-base-content/70">{{ callback.created_at|date:'d.m.Y H:i' }}</td>
+                            <td class="max-w-[220px]">
+                                <div class="font-semibold">{{ callback.source_display }}</div>
+                                {% if callback.product_path %}
+                                    <div class="text-xs text-base-content/60">{{ callback.product_path }}</div>
+                                {% endif %}
+                            </td>
+                            <td class="font-bold">{{ callback.name }}</td>
+                            <td class="whitespace-nowrap">{{ callback.phone }}</td>
+                            <td>
+                                {% if perms.orders.change_callbackrequest %}
+                                    <select name="status" aria-label="Статус заявки №{{ callback.pk }}"
+                                            hx-post="{% url 'orders:staff_callback_status' callback.pk %}"
+                                            hx-swap="none"
+                                            class="select select-bordered select-xs w-36 font-bold
+                                                {% if callback.status == 'completed' %}select-success{% elif callback.status == 'processing' %}select-info{% else %}select-warning{% endif %}">
+                                        {% for value, label in status_choices %}
+                                            <option value="{{ value }}" {% if callback.status == value %}selected{% endif %}>{{ label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                {% else %}
+                                    <span class="badge badge-sm
+                                        {% if callback.status == 'completed' %}badge-success{% elif callback.status == 'processing' %}badge-info{% else %}badge-warning{% endif %}">
+                                        {{ callback.get_status_display }}
+                                    </span>
+                                {% endif %}
+                            </td>
+                            <td class="max-w-[220px] text-xs">{{ callback.note|truncatechars:80|default:'—' }}</td>
+                            <td class="whitespace-nowrap text-xs">
+                                {% if callback.status_changed_by %}
+                                    {{ callback.status_changed_by.get_full_name|default:callback.status_changed_by.username }}
+                                {% else %}
+                                    —
+                                {% endif %}
+                            </td>
+                            <td class="whitespace-nowrap text-xs text-base-content/70">
+                                {% if callback.status_changed_at %}
+                                    {{ callback.status_changed_at|date:'d.m.Y H:i' }}
+                                {% else %}
+                                    —
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div class="flex justify-end gap-1">
+                                    <button type="button" aria-label="Просмотр заявки №{{ callback.pk }}"
+                                            hx-get="{% url 'orders:staff_callback_detail' callback.pk %}"
+                                            hx-target="#callback-view-content"
+                                            @click="viewOpen = true"
+                                            class="btn btn-ghost btn-xs px-1 text-base-content/70 hover:text-primary">
+                                        {% include 'includes/icon.html' with icon='eye' class_name='w-5 h-5' %}
+                                    </button>
+                                    {% if perms.orders.change_callbackrequest %}
+                                        <button type="button" aria-label="Редактировать заявку №{{ callback.pk }}"
+                                                hx-get="{% url 'orders:staff_callback_edit' callback.pk %}"
+                                                hx-target="#callback-edit-content"
+                                                @click="editOpen = true"
+                                                class="btn btn-ghost btn-xs px-1 text-base-content/70 hover:text-primary">
+                                            {% include 'includes/icon.html' with icon='pencil' class_name='w-5 h-5' %}
+                                        </button>
+                                    {% endif %}
+                                    {% if perms.orders.delete_callbackrequest %}
+                                        <button type="button" aria-label="Удалить заявку №{{ callback.pk }}"
+                                                @click="delOpen = true; delUrl = '{% url 'orders:staff_callback_delete' callback.pk %}'; delId = '{{ callback.pk }}'"
+                                                class="btn btn-ghost btn-xs px-1 text-base-content/70 hover:text-error">
+                                            {% include 'includes/icon.html' with icon='trash' class_name='w-5 h-5' %}
+                                        </button>
+                                    {% endif %}
+                                </div>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr>
+                            <td colspan="9" class="py-10 text-center font-semibold text-base-content/50">
+                                Заявок на звонок пока нет.
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Пагинация по 50 заявок. -->
+        {% if page.num_pages > 1 %}
+            <div class="mt-4 flex items-center justify-center gap-2">
+                {% if page.has_previous %}
+                    <a href="?page={{ page.previous_page_number }}"
+                       class="btn btn-outline btn-sm rounded-full">← Назад</a>
+                {% endif %}
+                <span class="px-2 text-sm font-bold">Страница {{ page.number }} из {{ page.num_pages }}</span>
+                {% if page.has_next %}
+                    <a href="?page={{ page.next_page_number }}"
+                       class="btn btn-outline btn-sm rounded-full">Вперёд →</a>
+                {% endif %}
+            </div>
+        {% endif %}
+    </div>
+
+    <!-- Окно «Просмотр»: все поля заявки и полное примечание, только чтение. -->
+    <div class="modal" :class="viewOpen && 'modal-open'" role="dialog" aria-modal="true">
+        <div class="modal-box relative max-h-[90vh] max-w-2xl overflow-y-auto">
+            <button type="button" @click="viewOpen = false" aria-label="Закрыть"
+                    class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2">
+                {% include 'includes/icon.html' with icon='x' class_name='w-5 h-5' %}
+            </button>
+            <div id="callback-view-content" class="mt-4"></div>
+        </div>
+        <div class="modal-backdrop">
+            <button type="button" @click="viewOpen = false">Закрыть</button>
+        </div>
+    </div>
+
+    <!-- Окно «Редактирование»: имя, телефон, статус и примечание;
+         источник и даты — только чтение. -->
+    <div class="modal" :class="editOpen && 'modal-open'" role="dialog" aria-modal="true">
+        <div class="modal-box relative max-h-[90vh] max-w-2xl overflow-y-auto">
+            <button type="button" @click="editOpen = false" aria-label="Закрыть"
+                    class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2">
+                {% include 'includes/icon.html' with icon='x' class_name='w-5 h-5' %}
+            </button>
+            <div id="callback-edit-content" class="mt-4"></div>
+        </div>
+        <div class="modal-backdrop">
+            <button type="button" @click="editOpen = false">Закрыть</button>
+        </div>
+    </div>
+
+    <!-- Окно подтверждения удаления. -->
+    <div class="modal" :class="delOpen && 'modal-open'" role="dialog" aria-modal="true">
+        <div class="modal-box relative max-w-md">
+            <h3 class="text-lg font-black">Удалить заявку?</h3>
+            <p class="mt-2 text-sm font-semibold text-base-content/70">
+                Заявка №<b x-text="delId"></b> будет удалена.
+                Письма очереди, связанные с заявкой, сохранятся.
+                Действие необратимо.
+            </p>
+            <form method="post" :action="delUrl" class="mt-6 flex justify-end gap-2">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="button" @click="delOpen = false" class="btn btn-outline rounded-full">Отмена</button>
+                <button type="submit" @click="delOpen = false"
+                        class="btn btn-error rounded-full text-white">Удалить</button>
+            </form>
+        </div>
+        <div class="modal-backdrop">
+            <button type="button" @click="delOpen = false">Закрыть</button>
+        </div>
+    </div>
+</div>
+{% endblock %}

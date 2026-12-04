@@ -1,0 +1,82 @@
+{% comment %}
+  Форма заявки на звонок (этап 9) — содержимое модального окна и HTMX-фрагмент.
+  Рендерится в трёх случаях: первичный показ (внутри callback_widget.html,
+  без form в контексте — скрытые поля берутся из параметров source/product),
+  ошибки валидации/антиспама (связанная form, статус 422 — введённые данные
+  сохраняются) и успех (свежая пустая form). Видимых label нет — поля
+  подписаны placeholder'ами и aria-label. Без JavaScript форма уходит
+  обычным POST и возвращается PRG-редиректом с messages-уведомлением.
+{% endcomment %}
+<h3 class="text-xl font-black">Перезвоните мне!</h3>
+<p class="mt-2 text-sm font-semibold text-base-content/70">
+    Оставьте Ваш контакт, и мы свяжемся с Вами для ответа на любые вопросы
+</p>
+
+<form method="post" action="{% url 'orders:callback' %}" novalidate
+      x-ref="callbackForm"
+      hx-post="{% url 'orders:callback' %}"
+      hx-target="#callback-form-slot" hx-swap="innerHTML"
+      class="mt-4">
+    {% csrf_token %}
+    <input type="hidden" name="source"
+           value="{% if form.is_bound %}{{ form.source.value|default:'' }}{% else %}{{ source|default:'' }}{% endif %}">
+    <input type="hidden" name="product"
+           value="{% if form.is_bound %}{{ form.product.value|default:'' }}{% else %}{{ product.pk|default:'' }}{% endif %}">
+    <input type="hidden" name="next" value="{{ next|default:request.get_full_path }}">
+
+    <!-- Honeypot-ловушка для спам-ботов (как в форме заказа): поле вынесено
+         за пределы экрана (не display:none), люди его не видят и не
+         заполняют; сервер отклоняет отправку с заполненным полем. -->
+    <div style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;"
+         aria-hidden="true">
+        <label for="callback-website">Не заполняйте это поле</label>
+        <input type="text" id="callback-website" name="website" maxlength="100"
+               tabindex="-1" autocomplete="off">
+    </div>
+
+    {% if form.non_field_errors or form.source.errors or form.product.errors %}
+        <div class="mb-3 rounded-xl bg-error/10 px-4 py-3 text-sm font-semibold text-error">
+            {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+            {% for error in form.source.errors %}{{ error }}{% endfor %}
+            {% for error in form.product.errors %}{{ error }}{% endfor %}
+        </div>
+    {% endif %}
+
+    <div class="grid gap-3">
+        <div>
+            <input type="text" name="name" required
+                   maxlength="{{ form.name.field.max_length|default:150 }}"
+                   value="{{ form.name.value|default:'' }}"
+                   placeholder="Ваше имя" aria-label="Ваше имя"
+                   autocomplete="name"
+                   aria-invalid="{% if form.name.errors %}true{% else %}false{% endif %}"
+                   class="input input-bordered w-full{% if form.name.errors %} input-error{% endif %}">
+            {% if form.name.errors %}
+                <p class="mt-1 text-sm font-semibold text-error">{{ form.name.errors.0 }}</p>
+            {% endif %}
+        </div>
+        <div>
+            <input type="tel" name="phone" required
+                   maxlength="{{ form.phone.field.max_length|default:32 }}"
+                   value="{{ form.phone.value|default:'' }}"
+                   placeholder="+7 (000) 000-00-00" aria-label="Телефон"
+                   autocomplete="tel"
+                   aria-invalid="{% if form.phone.errors %}true{% else %}false{% endif %}"
+                   class="input input-bordered w-full{% if form.phone.errors %} input-error{% endif %}">
+            {% if form.phone.errors %}
+                <p class="mt-1 text-sm font-semibold text-error">{{ form.phone.errors.0 }}</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <button type="submit" :disabled="sending"
+            class="btn btn-primary mt-4 w-full rounded-full text-base">
+        {% include 'includes/icon.html' with icon='phone' class_name='w-5 h-5' %}
+        Жду звонка
+    </button>
+    <p class="mt-3 text-center text-xs font-semibold text-base-content/60">
+        Вы даете согласие на обработку
+        <a href="{% url 'shop:personal_data' %}"
+           class="text-primary underline-offset-4 hover:underline">персональных данных</a>
+    </p>
+</form>
