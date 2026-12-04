@@ -6,7 +6,7 @@
 <p class="mt-1 text-sm font-semibold text-base-content/60">
     {{ callback.created_at|date:'d.m.Y H:i' }}
     <span class="mx-1">·</span>
-    {{ callback.source_display }}{% if callback.product_path %} ({{ callback.product_path }}){% endif %}
+    {{ callback.source_display }}
 </p>
 
 <form hx-post="{% url 'orders:staff_callback_edit' callback.pk %}"

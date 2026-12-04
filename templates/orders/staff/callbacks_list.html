@@ -34,9 +34,6 @@
                             <td class="whitespace-nowrap text-base-content/70">{{ callback.created_at|date:'d.m.Y H:i' }}</td>
                             <td class="max-w-[220px]">
                                 <div class="font-semibold">{{ callback.source_display }}</div>
-                                {% if callback.product_path %}
-                                    <div class="text-xs text-base-content/60">{{ callback.product_path }}</div>
-                                {% endif %}
                             </td>
                             <td class="font-bold">{{ callback.name }}</td>
                             <td class="whitespace-nowrap">{{ callback.phone }}</td>

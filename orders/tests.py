@@ -2373,7 +2373,8 @@ class CallbackEmailQueueTests(TestCase):
             self.assertIn(CALLBACK_CONTACT["phone"], body)
             self.assertIn(date, body)
             self.assertIn("Сосна крымская", body)
-            self.assertIn(callback.product_path, body)
+            # Путь страницы товара в письме не показывается — только название.
+            self.assertNotIn(callback.product_path, body)
         self.assertIn(f"№{callback.pk}", email.subject)
         # Письмо с контактами главной называет источник словами.
         home_callback = create_callback_request(

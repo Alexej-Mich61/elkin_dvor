@@ -4,8 +4,6 @@
 Имя: {{ callback.name }}
 Телефон: {{ callback.phone }}
 Источник: {{ source_display }}
-{% if callback.product_path %}Страница товара: {{ callback.product_path }}
-{% endif %}
 Перезвоните посетителю как можно скорее. Заявка ждёт обработки
 на странице «Звонки» в кабинете сотрудника.
 
