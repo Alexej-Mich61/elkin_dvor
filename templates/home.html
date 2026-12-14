@@ -196,14 +196,31 @@
             </section>
         {% endif %}
 
-        <!-- 5. Контакты: фон как у преимуществ (#1A472A). Десктоп — две колонки:
+        <!-- 5. Офлайн-точки: фоновое фото ёлочного рынка с затемнением
+               фирменным #0d2c1a для читаемости светлого текста -->
+        <section class="relative container mx-auto overflow-hidden px-4 text-cream" aria-label="Офлайн-точки продаж">
+            <img src="{% static 'img/offline-840x420.webp' %}" alt="" width="840" height="420" loading="lazy"
+                 class="absolute inset-0 h-full w-full object-cover">
+            <div class="absolute inset-0 bg-pine-deep/75" aria-hidden="true"></div>
+            <div class="relative flex flex-col items-center px-4 py-12 text-center sm:px-12 sm:py-16">
+                <p class="max-w-4xl text-lg font-semibold leading-relaxed text-cream/90 sm:text-xl">
+                    В “Ёлкин Двор” удобно покупать по‑разному: можно оформить заказ с доставкой, а можно приехать и выбрать новогоднее дерево лично. Если хочется пощупать ветки, сравнить пушистость и сразу забрать ёлку — найдите удобную точку продаж на карте
+                </p>
+                <a href="{% url 'shop:offline_points' %}"
+                   class="btn mt-8 h-auto min-h-12 rounded-full border-none bg-cream px-8 py-2.5 text-base leading-snug text-pine-deep hover:bg-white sm:text-lg">
+                    Адреса
+                </a>
+            </div>
+        </section>
+
+        <!-- 6. Контакты: фон как у преимуществ (#1A472A). Десктоп — две колонки:
                слева контакты (телефон в декоративном кольце, как ссылка «Заказать»),
-               справа блок «Заказать звонок»; на мобильном порядок обратный —
-               звонок первым, контакты вторыми -->
+               справа блок «Заказать звонок»; на мобильном порядок тот же —
+               контакты первыми, звонок вторым -->
         <section id="contacts" class="container mx-auto scroll-mt-24 bg-moss text-cream">
             <div class="grid items-center gap-x-8 gap-y-10 px-8 pt-16 pb-10 sm:px-16 lg:grid-cols-2">
-                <!-- Блок звонка: на мобильном первым, на десктопе — правой колонкой -->
-                <div class="order-1 lg:order-2 lg:justify-self-center">
+                <!-- Блок звонка: на мобильном вторым, на десктопе — правой колонкой -->
+                <div class="order-2 lg:justify-self-center">
                     <p class="max-w-md text-lg font-semibold leading-relaxed">
                         Остались вопросы? Свяжитесь с нами по указанным контактам или закажите звонок
                     </p>
@@ -211,8 +228,8 @@
                         {% include 'includes/callback_widget.html' with source='home_contacts' button_class='btn rounded-full border-none bg-cream px-8 text-base text-pine-deep hover:bg-white' %}
                     </div>
                 </div>
-                <!-- Контакты: на мобильном вторыми, на десктопе — левая колонка -->
-                <div class="order-2 flex flex-col items-start gap-8 text-left lg:order-1">
+                <!-- Контакты: на мобильном первыми, на десктопе — левая колонка -->
+                <div class="order-1 flex flex-col items-start gap-8 text-left">
                     <a href="tel:{{ SHOP_PHONE_TEL }}" class="relative mb-6 inline-block leading-none transition hover:opacity-80">
                         <img src="{% static 'img/text-decor.png' %}" alt="" width="242" height="72" aria-hidden="true"
                              class="absolute left-1/2 top-1/2 h-auto max-w-none w-[min(270px,92vw)] -translate-x-1/2 -translate-y-1/2">

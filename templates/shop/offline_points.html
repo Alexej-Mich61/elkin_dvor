@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+
+{% block title %}Уличные точки продаж в Ростове-на-Дону — {{ SHOP_NAME }}{% endblock %}
+{% block meta_description %}Адреса офлайн-точек продаж живых новогодних ёлок «Ёлкин двор» в Ростове-на-Дону на карте. Приезжайте выбрать ёлку лично или оформите заказ с бесплатной доставкой.{% endblock %}
+{% block og_title %}Уличные точки продаж в Ростове-на-Дону — {{ SHOP_NAME }}{% endblock %}
+{% block og_description %}Адреса офлайн-точек продаж живых новогодних ёлок «Ёлкин двор» в Ростове-на-Дону на карте. Приезжайте выбрать ёлку лично или оформите заказ с бесплатной доставкой.{% endblock %}
+
+{% block content %}
+    <div class="container mx-auto px-4 py-8">
+        <nav aria-label="Хлебные крошки" class="text-sm text-base-content/60">
+            <ol class="flex flex-wrap items-center gap-2">
+                <li><a href="{% url 'shop:home' %}" class="hover:text-primary">Главная</a></li>
+                <li aria-hidden="true">/</li>
+                <li aria-current="page" class="font-bold">Уличные точки продаж</li>
+            </ol>
+        </nav>
+        <h1 class="mt-4 text-3xl font-black sm:text-4xl">Уличные точки продаж</h1>
+        <p class="mt-2 max-w-3xl text-sm font-semibold text-base-content/60 sm:text-base">
+            Приезжайте выбрать новогоднее дерево лично: посмотреть, пощупать ветки и сразу забрать ёлку с собой.
+            Удобную точку в Ростове-на-Дону выберите в списке или на карте ниже.
+        </p>
+
+        <!-- Адреса точек по районам: на десктопе две колонки, на мобильном — одна. -->
+        <section class="mt-6 rounded-2xl border border-base-300 bg-white p-4 sm:p-6" aria-labelledby="addresses-title">
+            <h2 id="addresses-title" class="text-xl font-black sm:text-2xl">Адреса точек продаж</h2>
+            <div class="mt-4 grid gap-6 sm:grid-cols-2">
+                <div>
+                    <h3 class="font-black text-primary">Ленинский район</h3>
+                    <ul class="mt-2 space-y-1.5 text-sm text-base-content/80 sm:text-base">
+                        <li>Ростов-на-Дону, Московская улица, 51</li>
+                    </ul>
+                </div>
+                <div>
+                    <h3 class="font-black text-primary">Кировский район</h3>
+                    <ul class="mt-2 space-y-1.5 text-sm text-base-content/80 sm:text-base">
+                        <li>Ростов-на-Дону, улица Максима Горького, 116</li>
+                    </ul>
+                </div>
+                <div>
+                    <h3 class="font-black text-primary">Октябрьский район</h3>
+                    <ul class="mt-2 space-y-1.5 text-sm text-base-content/80 sm:text-base">
+                        <li>Ростов-на-Дону, улица Варфоломеева, 278</li>
+                        <li>Ростов-на-Дону, улица Текучёва, 135</li>
+                        <li>Ростов-на-Дону, Буденновский проспект, 96</li>
+                        <li>Ростов-на-Дону, Буденновский проспект, 98Б (в сквере)</li>
+                    </ul>
+                </div>
+                <div>
+                    <h3 class="font-black text-primary">Ворошиловский район</h3>
+                    <ul class="mt-2 space-y-1.5 text-sm text-base-content/80 sm:text-base">
+                        <li>Ростов-на-Дону, проспект Ленина, 125</li>
+                        <li>Ростов-на-Дону, микрорайон Северный, улица Добровольского, 17</li>
+                        <li>Ростов-на-Дону, микрорайон Северный, проспект Космонавтов, 11</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- Карта офлайн-точек: конструктор Яндекс Карт вставляет iframe
+             на место script-тега. Белая карточка — как блоки списков staff-страниц. -->
+        <div class="mt-6 rounded-2xl border border-base-300 bg-white p-2 sm:p-4">
+            <div class="overflow-hidden rounded-xl">
+                <script type="text/javascript" charset="utf-8" async src="https://api-maps.yandex.ru/services/constructor/1.0/js/?um=constructor%3Ac048b4baa54ae056ad913f8bac1a35f674cfd4c4554d99ba06abb1c3d48ef08a&amp;width=100%25&amp;height=720&amp;lang=ru_RU&amp;scroll=true"></script>
+            </div>
+        </div>
+    </div>
+{% endblock %}

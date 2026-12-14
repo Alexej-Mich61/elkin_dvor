@@ -9,6 +9,7 @@
 - `/catalog/<category_slug>/<product_slug>/price/?variant=<id>` — HTMX-фрагмент цены, name=`shop:variant_price`.
 - `/privacy/` — политика конфиденциальности (TemplateView), name=`shop:privacy`.
 - `/personal-data/` — политика обработки персональных данных (TemplateView), name=`shop:personal_data`.
+- `/offline-points/` — карта офлайн-точек продаж в Ростове-на-Дону (TemplateView), name=`shop:offline_points`.
 - `/cart/` — страница корзины, name=`cart:detail`.
 - `/cart/add/` — добавление в корзину (POST), name=`cart:add`.
 - `/cart/update/<variant_id>/` — изменение количества (POST, quantity в value кнопки «−»/«+»), name=`cart:update`.

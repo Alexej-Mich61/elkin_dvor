@@ -43,4 +43,10 @@ urlpatterns = [
         TemplateView.as_view(template_name="shop/personal_data.html"),
         name="personal_data",
     ),
+    # Карта офлайн-точек продаж (ссылка из секции на главной).
+    path(
+        "offline-points/",
+        TemplateView.as_view(template_name="shop/offline_points.html"),
+        name="offline_points",
+    ),
 ]

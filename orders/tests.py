@@ -2150,9 +2150,10 @@ class CallbackPublicViewTests(TestCase):
             "Остались вопросы? Свяжитесь с нами по указанным контактам "
             "или закажите звонок",
         )
-        # Мобильный порядок колонок обратный десктопному: звонок первым.
-        self.assertContains(response, "order-1 lg:order-2")
-        self.assertContains(response, "order-2 flex flex-col items-start gap-8 text-left lg:order-1")
+        # На мобильном порядок тот же, что на десктопе: контакты первыми,
+        # блок звонка — вторым.
+        self.assertContains(response, "order-2 lg:justify-self-center")
+        self.assertContains(response, "order-1 flex flex-col items-start gap-8 text-left")
         # Поля без видимых label, но с aria-label и placeholder'ами.
         self.assertContains(response, 'placeholder="Ваше имя"')
         self.assertContains(response, 'placeholder="+7 (000) 000-00-00"')

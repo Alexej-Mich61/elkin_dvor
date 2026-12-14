@@ -408,6 +408,81 @@ class LegalPagesTests(TestCase):
         self.assertContains(response, "analyticsLoaded")
 
 
+class OfflinePointsPageTests(TestCase):
+    """Секция офлайн-точек на главной и страница с картой точек продаж."""
+
+    def test_home_offline_points_section_above_contacts(self):
+        response = self.client.get(reverse("shop:home"))
+        self.assertEqual(response.status_code, 200)
+
+        text = (
+            "В “Ёлкин Двор” удобно покупать по‑разному: можно оформить заказ "
+            "с доставкой, а можно приехать и выбрать новогоднее дерево лично. "
+            "Если хочется пощупать ветки, сравнить пушистость и сразу забрать ёлку — "
+            "найдите удобную точку продаж на карте"
+        )
+        self.assertContains(response, text)
+        self.assertContains(response, "img/offline-840x420.webp")
+        self.assertContains(
+            response,
+            f'<a href="{reverse("shop:offline_points")}"',
+            html=False,
+        )
+        self.assertContains(response, "Адреса")
+        self.assertNotContains(response, "Адреса точек в Ростове")
+
+        # Секция расположена выше блока контактов.
+        html = response.content.decode()
+        self.assertLess(html.index(text), html.index('id="contacts"'))
+
+    def test_offline_points_page_public(self):
+        response = self.client.get(reverse("shop:offline_points"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "<h1", html=False)
+        self.assertContains(response, "Уличные точки продаж")
+        self.assertNotContains(response, "Офлайн-точки продаж")
+        self.assertNotContains(response, "noindex")
+        self.assertContains(
+            response,
+            "https://api-maps.yandex.ru/services/constructor/1.0/js/"
+            "?um=constructor%3Ac048b4baa54ae056ad913f8bac1a35f674cfd4c4554d99ba06abb1c3d48ef08a"
+            "&amp;width=100%25&amp;height=720&amp;lang=ru_RU&amp;scroll=true",
+        )
+
+    def test_offline_points_addresses_listed_above_map(self):
+        response = self.client.get(reverse("shop:offline_points"))
+        self.assertEqual(response.status_code, 200)
+
+        districts = (
+            "Ленинский район",
+            "Кировский район",
+            "Октябрьский район",
+            "Ворошиловский район",
+        )
+        addresses = (
+            "Ростов-на-Дону, Московская улица, 51",
+            "Ростов-на-Дону, улица Максима Горького, 116",
+            "Ростов-на-Дону, улица Варфоломеева, 278",
+            "Ростов-на-Дону, улица Текучёва, 135",
+            "Ростов-на-Дону, Буденновский проспект, 96",
+            "Ростов-на-Дону, Буденновский проспект, 98Б (в сквере)",
+            "Ростов-на-Дону, проспект Ленина, 125",
+            "Ростов-на-Дону, микрорайон Северный, улица Добровольского, 17",
+            "Ростов-на-Дону, микрорайон Северный, проспект Космонавтов, 11",
+        )
+        for district in districts:
+            self.assertContains(response, district)
+        for address in addresses:
+            self.assertContains(response, address)
+
+        # Список адресов расположен выше карты.
+        html = response.content.decode()
+        self.assertLess(
+            html.index("Адреса точек продаж"),
+            html.index("https://api-maps.yandex.ru/services/constructor/"),
+        )
+
+
 class ErrorPagesTests(TestCase):
     """Страницы ошибок подхватываются в production-режиме (DEBUG=False)."""
 
