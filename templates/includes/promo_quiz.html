@@ -1,0 +1,177 @@
+{% load static %}
+{% comment %}
+  Викторина «Секретный промокод» на главной: секция под преимуществами
+  и модальное окно с вопросом. Alpine.js управляет окном, проверкой ответа
+  и копированием кода в буфер обмена; сама скидка проверяется и считается
+  на сервере при применении промокода в корзине.
+{% endcomment %}
+<script>
+    window.promoQuiz = function () {
+        return {
+            quizOpen: false,
+            solved: false,
+            wrongChoice: '',
+            copied: false,
+            copyTimer: null,
+            openQuiz() {
+                this.wrongChoice = '';
+                this.copied = false;
+                this.quizOpen = true;
+            },
+            closeQuiz() {
+                this.quizOpen = false;
+                this.$refs.quizButton.focus();
+            },
+            chooseAnimal(animal) {
+                if (this.solved) return;
+                if (animal === 'red_goat') {
+                    this.solved = true;
+                    this.wrongChoice = '';
+                    this.$nextTick(() => this.$refs.successTitle.focus({ preventScroll: true }));
+                } else {
+                    this.wrongChoice = animal;
+                }
+            },
+            async copyPromoCode() {
+                const code = 'КОЗА';
+                const fallbackCopy = () => {
+                    const textarea = document.createElement('textarea');
+                    textarea.value = code;
+                    textarea.setAttribute('readonly', '');
+                    textarea.style.position = 'fixed';
+                    textarea.style.left = '-9999px';
+                    document.body.appendChild(textarea);
+                    textarea.select();
+                    textarea.setSelectionRange(0, code.length);
+                    const ok = document.execCommand('copy');
+                    textarea.remove();
+                    return ok;
+                };
+                let ok = false;
+                try {
+                    if (navigator.clipboard && window.isSecureContext) {
+                        await navigator.clipboard.writeText(code);
+                        ok = true;
+                    } else {
+                        ok = fallbackCopy();
+                    }
+                } catch (error) {
+                    ok = fallbackCopy();
+                }
+                if (ok) {
+                    this.copied = true;
+                    clearTimeout(this.copyTimer);
+                    this.copyTimer = setTimeout(() => { this.copied = false; }, 2000);
+                }
+            }
+        };
+    };
+</script>
+<div x-data="promoQuiz()"
+     @keydown.escape.window="if (quizOpen) closeQuiz()">
+    <section id="secret-promo" class="container mx-auto scroll-mt-24 bg-base-100 px-4 text-pine-deep"
+             aria-labelledby="secret-promo-title">
+        <div class="grid items-center gap-8 py-10 sm:py-14 lg:grid-cols-[minmax(0,360px)_1fr] lg:gap-14">
+            <div class="mx-auto w-full max-w-[260px] sm:max-w-[320px] lg:max-w-none">
+                <img src="{% static 'img/secret_promo_code.jpg' %}"
+                     alt="Подарочная коробка с красным бантом и надписью «Секретный промокод»"
+                     width="1024" height="1024" loading="lazy"
+                     class="aspect-square w-full rounded-3xl border border-base-300 object-cover shadow-lg">
+            </div>
+            <div class="text-center lg:text-left">
+                <h2 id="secret-promo-title" class="font-soyuz text-3xl font-black leading-tight sm:text-4xl lg:text-5xl">
+                    Секретный промокод
+                </h2>
+                <p class="mx-auto mt-4 max-w-xl text-lg font-semibold leading-relaxed text-pine-deep/90 sm:text-xl lg:mx-0">
+                    Поиграем? Приз - промокод со скидкой на любую покупку!
+                </p>
+                <button type="button" x-ref="quizButton" @click="openQuiz()"
+                        class="btn btn-primary mt-7 h-auto min-h-12 rounded-full px-8 py-2.5 text-base sm:text-lg">
+                    Хочу скидку!
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Модальное окно викторины: закрытие крестиком, Escape и кликом по backdrop -->
+    <div class="modal" :class="quizOpen && 'modal-open'" role="dialog"
+         aria-modal="true" aria-label="Викторина «Секретный промокод»">
+        <div class="modal-box relative max-w-xl text-base-content sm:max-w-2xl"
+             x-effect="if (quizOpen) $nextTick(() => $refs.quizClose.focus({ preventScroll: true }))">
+            <button type="button" x-ref="quizClose" @click="closeQuiz()" aria-label="Закрыть викторину"
+                    class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2">
+                {% include 'includes/icon.html' with icon='x' class_name='w-5 h-5' %}
+            </button>
+
+            <!-- Вопрос и три варианта ответа -->
+            <div x-show="!solved">
+                <h3 class="pr-8 font-soyuz text-xl font-black leading-snug sm:text-2xl">
+                    Какое из представленных животных является символом наступающего 2027 года?
+                </h3>
+                <div class="mt-6 grid grid-cols-3 gap-3 sm:gap-5">
+                    <button type="button" @click="chooseAnimal('horse')" class="group text-center">
+                        <img src="{% static 'img/horse.jpg' %}" alt="Лошадь" width="480" height="480" loading="lazy"
+                             class="aspect-square w-full rounded-full object-cover ring-2 transition group-hover:ring-primary"
+                             :class="wrongChoice === 'horse' ? 'ring-4 ring-error' : 'ring-base-300'">
+                        <span class="mt-2 block text-sm font-bold sm:text-base">Лошадь</span>
+                    </button>
+                    <button type="button" @click="chooseAnimal('cat')" class="group text-center">
+                        <img src="{% static 'img/cat.jpg' %}" alt="Кот" width="480" height="480" loading="lazy"
+                             class="aspect-square w-full rounded-full object-cover ring-2 transition group-hover:ring-primary"
+                             :class="wrongChoice === 'cat' ? 'ring-4 ring-error' : 'ring-base-300'">
+                        <span class="mt-2 block text-sm font-bold sm:text-base">Кот</span>
+                    </button>
+                    <button type="button" @click="chooseAnimal('red_goat')" class="group text-center">
+                        <img src="{% static 'img/red_goat.jpg' %}" alt="Красная коза" width="480" height="480" loading="lazy"
+                             class="aspect-square w-full rounded-full object-cover ring-2 transition group-hover:ring-primary"
+                             :class="wrongChoice === 'red_goat' ? 'ring-4 ring-error' : 'ring-base-300'">
+                        <span class="mt-2 block text-sm font-bold sm:text-base">Коза</span>
+                    </button>
+                </div>
+                <div class="mt-4 min-h-6 text-center" aria-live="polite">
+                    <p x-show="wrongChoice" x-cloak class="font-semibold text-error">
+                        Упс, не угадали, попробуйте ещё раз!
+                    </p>
+                </div>
+            </div>
+
+            <!-- Поздравление, промокод с кнопкой копирования и пояснение -->
+            <div x-show="solved" x-cloak class="text-center">
+                <h3 x-ref="successTitle" tabindex="-1"
+                    class="pr-8 font-soyuz text-2xl font-black leading-tight text-pine-deep outline-none sm:text-3xl">
+                    Поздравляем, вы угадали!
+                </h3>
+                <p class="mt-3 font-semibold text-base-content/80">
+                    Красная Коза — символ 2027 года. Ваш приз — скидка 20% на любую покупку!
+                </p>
+                <div class="mt-6 flex items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-primary bg-primary/5 px-4 py-4 sm:gap-4">
+                    <span class="font-soyuz text-3xl font-black tracking-widest text-primary select-all sm:text-4xl">КОЗА</span>
+                    <button type="button" @click="copyPromoCode()"
+                            class="btn btn-circle btn-primary btn-sm sm:btn-md"
+                            :aria-label="copied ? 'Промокод скопирован' : 'Скопировать промокод'">
+                        <span x-show="!copied" class="inline-flex">
+                            {% include 'includes/icon.html' with icon='clipboard' class_name='w-5 h-5' %}
+                        </span>
+                        <span x-show="copied" x-cloak class="inline-flex">
+                            {% include 'includes/icon.html' with icon='check' class_name='w-5 h-5' %}
+                        </span>
+                    </button>
+                </div>
+                <p class="mt-2 min-h-5 text-sm font-bold text-success" aria-live="polite">
+                    <span x-show="copied" x-cloak>Промокод скопирован!</span>
+                </p>
+                <p class="mt-3 text-sm leading-relaxed text-base-content/80 sm:text-base">
+                    Его можно применить в форме заказа любого товара на сайте — введите промокод
+                    в поле «Промокод» в корзине перед оформлением заказа.
+                </p>
+                <a href="#catalog" @click="closeQuiz()"
+                   class="btn btn-primary mt-5 rounded-full px-8">
+                    Выбрать ёлку со скидкой
+                </a>
+            </div>
+        </div>
+        <div class="modal-backdrop">
+            <button type="button" @click="closeQuiz()" aria-label="Закрыть викторину">Закрыть</button>
+        </div>
+    </div>
+</div>

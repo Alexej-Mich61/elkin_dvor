@@ -517,6 +517,49 @@ class OfflinePointsPageTests(TestCase):
         )
 
 
+class PromoQuizSectionTests(TestCase):
+    """Секция викторины «Секретный промокод» и её модальное окно на главной."""
+
+    def test_quiz_section_between_advantages_and_manager_help(self):
+        response = self.client.get(reverse("shop:home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="secret-promo"')
+        self.assertContains(response, "img/secret_promo_code.jpg")
+        self.assertContains(response, "Секретный промокод")
+        self.assertContains(
+            response, "Поиграем? Приз - промокод со скидкой на любую покупку!"
+        )
+        self.assertContains(response, "Хочу скидку!")
+
+        html = response.content.decode()
+        advantages = html.index('aria-label="Преимущества"')
+        quiz = html.index('id="secret-promo"')
+        manager = html.index('id="manager-help"')
+        self.assertLess(advantages, quiz)
+        self.assertLess(quiz, manager)
+
+    def test_quiz_modal_contains_question_answers_and_promo_code(self):
+        response = self.client.get(reverse("shop:home"))
+        self.assertContains(
+            response,
+            "Какое из представленных животных является символом наступающего 2027 года?",
+        )
+        self.assertContains(response, "img/horse.jpg")
+        self.assertContains(response, "img/cat.jpg")
+        self.assertContains(response, "img/red_goat.jpg")
+        self.assertContains(response, "chooseAnimal('horse')")
+        self.assertContains(response, "chooseAnimal('cat')")
+        self.assertContains(response, "chooseAnimal('red_goat')")
+        self.assertContains(response, "Упс, не угадали, попробуйте ещё раз!")
+        self.assertContains(response, "Поздравляем, вы угадали!")
+        self.assertContains(response, "КОЗА")
+        self.assertContains(response, "copyPromoCode()")
+        self.assertContains(
+            response,
+            "Его можно применить в форме заказа любого товара на сайте",
+        )
+
+
 class ErrorPagesTests(TestCase):
     """Страницы ошибок подхватываются в production-режиме (DEBUG=False)."""
 

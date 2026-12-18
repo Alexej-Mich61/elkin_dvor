@@ -162,6 +162,76 @@ class PromoCodeValidationTests(TestCase):
         self.assertIsNone(promo.validate_for(Decimal("5000.00")))
 
 
+class QuizPromoCodeTests(TestCase):
+    """Промокод «КОЗА» из викторины на главной: миграция и сквозное применение."""
+
+    def test_migration_creates_active_koza_promo(self):
+        promo = PromoCode.objects.get(code="КОЗА")
+        self.assertEqual(promo.discount_type, PromoCode.DISCOUNT_PERCENT)
+        self.assertEqual(promo.discount_value, Decimal("20.00"))
+        self.assertTrue(promo.is_active)
+        self.assertIsNone(promo.min_order_total)
+        self.assertIsNone(promo.starts_at)
+        self.assertIsNone(promo.ends_at)
+        self.assertIsNone(promo.validate_for(Decimal("1000.00")))
+
+    def test_migration_does_not_duplicate_or_overwrite_existing_promo(self):
+        import importlib
+
+        from django.apps import apps
+
+        migration = importlib.import_module("orders.migrations.0005_quiz_promo_code")
+        PromoCode.objects.filter(code="КОЗА").update(
+            discount_value=Decimal("15.00"), is_active=False
+        )
+
+        migration.create_quiz_promo_code(apps, None)
+
+        self.assertEqual(PromoCode.objects.filter(code="КОЗА").count(), 1)
+        promo = PromoCode.objects.get(code="КОЗА")
+        self.assertEqual(promo.discount_value, Decimal("15.00"))
+        self.assertFalse(promo.is_active)
+
+    def test_koza_promo_applies_from_cart_to_created_order(self):
+        category = Category.objects.create(name="Ели")
+        product = Product.objects.create(category=category, name="Ель голубая")
+        variant = ProductVariant.objects.create(
+            product=product, size="2 м", price=Decimal("5000.00")
+        )
+        session = self.client.session
+        session["cart"] = {str(variant.pk): 1}
+        session.save()
+
+        response = self.client.post(
+            reverse("cart:promo_apply"), {"code": " коза "}, HTTP_HX_REQUEST="true"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.session["cart_promo"], "КОЗА")
+        self.assertContains(response, "Скидка по промокоду КОЗА")
+        self.assertContains(response, "−1 000 руб.")
+        self.assertContains(response, "4 000 руб.")
+
+        self.client.get(reverse("orders:checkout"))
+        response = self.client.post(
+            reverse("orders:checkout"),
+            {
+                "ct": self.client.session.get("checkout_token") or "",
+                "name": "Мария",
+                "phone": "+7 (918) 123-45-67",
+                "email": "",
+                "address": "ул. Таганрогская, 140/4, кв. 12",
+                "note": "",
+                "consent": "on",
+            },
+        )
+        self.assertRedirects(response, reverse("orders:confirmation"))
+        order = Order.objects.get()
+        self.assertEqual(order.promo_code, "КОЗА")
+        self.assertEqual(order.subtotal, Decimal("5000.00"))
+        self.assertEqual(order.discount, Decimal("1000.00"))
+        self.assertEqual(order.total, Decimal("4000.00"))
+
+
 class CalculateTotalsTests(TestCase):
     """Единый расчёт: скидка, округление, неотрицательный итог."""
 
