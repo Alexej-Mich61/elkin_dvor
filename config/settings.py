@@ -58,6 +58,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "config.middleware.PublicFrameOptionsMiddleware",
 ]
 
 if DEBUG:
@@ -170,6 +171,49 @@ STORAGES = {
 # HTTPS-редирект, secure-cookie и HSTS. Каждый флаг переопределяется через
 # .env — например, для локальной проверки production-режима по HTTP.
 # За reverse-proxy (nginx) Django доверяет заголовку X-Forwarded-Proto.
+X_FRAME_OPTIONS = "DENY"
+
+# Источники, которым разрешено открывать публичные страницы во фрейме
+# (Content-Security-Policy: frame-ancestors в PublicFrameOptionsMiddleware).
+# Нужны для Вебвизора, карт кликов/ссылок/скроллинга и аналитики форм Метрики.
+METRIKA_FRAME_ANCESTORS = (
+    "'self'",
+    "https://elkin-dvor.ru",
+    "https://www.elkin-dvor.ru",
+    # Официальный список «Адреса для frame-ancestors» документации Метрики.
+    "https://metrika.yandex.ru",
+    "https://analytics.yandex.by",
+    "https://analytics.yandex.com",
+    "https://analytics.yandex.com.tr",
+    "https://analytics.yandex.kz",
+    "https://analytics.yandex.ru",
+    "https://metr.yandex.by",
+    "https://metr.yandex.com",
+    "https://metr.yandex.com.tr",
+    "https://metr.yandex.kz",
+    "https://metr.yandex.ru",
+    "https://metrica.ya.ru",
+    "https://metrica.yandex",
+    "https://metrica.yandex.by",
+    "https://metrica.yandex.com",
+    "https://metrica.yandex.com.tr",
+    "https://metrica.yandex.kz",
+    "https://metrica.yandex.ru",
+    "https://metrika.ya.ru",
+    "https://metrika.yandex",
+    "https://metrika.yandex.by",
+    "https://metrika.yandex.com",
+    "https://metrika.yandex.com.tr",
+    "https://metrika.yandex.kz",
+    "https://metrika.yandex.uz",
+    # webvisor.com и поддомены из раздела «Показ данных в iframe» карт и форм.
+    "https://webvisor.com",
+    "https://*.webvisor.com",
+    "http://webvisor.com",
+    "http://*.webvisor.com",
+    "https://mc.yandex.ru",
+)
+
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = os.getenv("SECURE_SSL_REDIRECT", "True") == "True"

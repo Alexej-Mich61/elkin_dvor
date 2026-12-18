@@ -73,3 +73,22 @@
 - SMTP-сервер (mail.ru) проверяет получателя: письмо на несуществующий/чужой
   домен (например, test@example.com) отклоняется 550 и уходит в `failed`
   без повторов — это штатная обработка постоянной ошибки, а не сбой очереди.
+- Инструкция Яндекса с `add_header X-Frame-Options $frame_options;` в nginx
+  НЕ работает сама по себе при Django `XFrameOptionsMiddleware`: `add_header`
+  не удаляет заголовок апстрима, ответы получают сразу `X-Frame-Options: DENY`
+  от gunicorn и ещё `SAMEORIGIN` от nginx. Если править заголовки в nginx —
+  сначала `proxy_hide_header X-Frame-Options;`. У нас вместо этого
+  `PublicFrameOptionsMiddleware` в Django заменяет `X-Frame-Options` на CSP
+  `frame-ancestors` на публичных страницах. Два значения `X-Frame-Options` или
+  `DENY`+CSP без удаления заголовка не допускать.
+- `localStorage` в cross-site iframe разделён по сайту верхнего уровня
+  (Chrome storage partitioning): `cookie_consent` посетителя внутри фрейма
+  `metrika.yandex.ru` не виден. Поэтому cookie-баннер и Метрика внутри любого
+  разрешённого CSP iframe запускаются сразу (ветка `window.self !== window.top`).
+- При проверке фреймов в Chrome 159+ из публичного origin на `127.0.0.1` браузер
+  блокирует запрос своим `net::ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`
+  (даже `localhost` → `127.0.0.1`) — это блокировка локальной сети браузера, а
+  не нашего сайта. Для проверки с реальным origin `metrika.yandex.ru` на локальной
+  машине подсовывать тестовый HTML через CDP `Fetch.fulfillRequest` на боевом
+  HTTPS-сайте (`https://elkin-dvor.ru`), а cross-origin фреймы инспектировать
+  через их отдельные target в `/json/list` (OOPIF).

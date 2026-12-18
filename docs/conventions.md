@@ -46,8 +46,12 @@
 - Уведомление о cookies (ФЗ-152/420) — `templates/includes/cookie_banner.html`, подключено
   в `base.html`. Согласие хранится в localStorage (ключ `cookie_consent`), баннер не
   повторяется после выбора; кнопки «Принять»/«Отказаться» одинакового размера и заметности;
-  аналитика — Яндекс Метрика (счётчик 114602242) — подключается только после согласия
-  (`loadAnalytics` в include; часть `<noscript>` счётчика намеренно не переносится).
+  аналитика — Яндекс Метрика (счётчик 114602242) — на обычной вкладке подключается
+  только после согласия (`loadAnalytics` в include; часть `<noscript>` счётчика
+  намеренно не переносится). Исключение — открытие страницы внутри iframe
+  (`window.self !== window.top`): там баннер сразу скрыт и `loadAnalytics()` вызывается
+  без ожидания localStorage, иначе карты Метрики не видят счётчик в iframe (показ во
+  фрейме разрешён CSP только для самого сайта и доменов Метрики).
   Ссылка на политику ведёт на `/privacy/` (`shop/privacy.html`).
 - Корзина сессионная: в сессии только `{variant_id: quantity}`; вся логика — в
   `cart/services.py`, views не содержат логики изменения сессии. Подробности — §8 `docs/architecture.md`.
@@ -107,6 +111,18 @@
   `CSRF_COOKIE_SECURE`, `SECURE_HSTS_*`, `SECURE_PROXY_SSL_HEADER`. Для проверки
   production-режима локально по HTTP флаги secure-cookie/redirect выключают
   через `.env`, а не правкой settings.
+- Защита от кликджекинга и показ в Метрике: штатный `XFrameOptionsMiddleware`
+  остаётся в `MIDDLEWARE` (`X_FRAME_OPTIONS = "DENY"`, `check --deploy` без
+  предупреждений W002/W019). Следом за ним `config.middleware.PublicFrameOptionsMiddleware`
+  заменяет на публичных ответах (GET/HEAD, статус 200, `text/html`) `X-Frame-Options`
+  на один заголовок `Content-Security-Policy: frame-ancestors 'self' ...`
+  (`METRIKA_FRAME_ANCESTORS` в settings) и ставит `response.xframe_options_exempt = True`,
+  чтобы штатный middleware не вернул `DENY`. В `PROTECTED_PREFIXES` (`/admin`,
+  `/accounts`, `/orders/staff`, `/orders/success`) и на не-200/POST/не-HTML остаётся
+  `X-Frame-Options: DENY` без CSP. Другие директивы CSP в заголовке не указываются —
+  скрипты/стили/запросы сайта не ограничиваются. Не вставлять обратно `X-Frame-Options`
+  на публичные страницы и не добавлять `add_header X-Frame-Options` в nginx без
+  `proxy_hide_header` (иначе задвоение или возврат запрета и поломка Метрики).
 - Основной контент и критичные формы строить на серверных шаблонах; HTMX использовать как улучшение, не как обязательное условие SEO.
 - SEO-разметка: `<title>`/meta description — блоки `title`/`meta_description`
   в шаблонах (переопределения из SEO-полей категории/товара, иначе шаблонные

@@ -496,6 +496,93 @@ class LegalPagesTests(TestCase):
         self.assertContains(response, "ym(114602242, 'init'")
         # Двойной вызов подряд не должен повторно инициализировать счётчик.
         self.assertContains(response, "analyticsLoaded")
+        # Внутри iframe (карты/Вебвизор Метрики) счётчик загружается сразу,
+        # без ожидания localStorage cookie_consent.
+        self.assertContains(response, "if (window.self !== window.top)")
+        self.assertContains(response, "loadAnalytics();")
+
+
+class FrameOptionsForMetrikaTests(TestCase):
+    """Заголовки встраивания во фрейм для инструментов Яндекс Метрики."""
+
+    @classmethod
+    def setUpTestData(cls):
+        category = Category.objects.create(name="Ёли")
+        product = Product.objects.create(category=category, name="Ёль обыкновенная")
+        ProductVariant.objects.create(
+            product=product, size="2 м", price=Decimal("5000.00")
+        )
+        cls.category_url = reverse("shop:category", args=[category.slug])
+        cls.product_url = reverse(
+            "shop:product", args=[category.slug, product.slug]
+        )
+
+    def test_public_pages_have_csp_frame_ancestors_and_no_xfo(self):
+        urls = [
+            reverse("shop:home"),
+            self.category_url,
+            self.product_url,
+            reverse("cart:detail"),
+            reverse("shop:privacy"),
+            reverse("shop:personal_data"),
+            reverse("shop:offline_points"),
+        ]
+        for url in urls:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("X-Frame-Options", response.headers)
+                csp = response.headers.get("Content-Security-Policy", "")
+                self.assertTrue(csp.startswith("frame-ancestors 'self' "))
+                self.assertIn("https://metrika.yandex.ru", csp)
+                self.assertIn("https://metrica.yandex.ru", csp)
+                self.assertIn("https://webvisor.com", csp)
+                self.assertIn("https://*.webvisor.com", csp)
+                # Ограничиваем только источники фрейма: скрипты и стили CSP не трогает.
+                self.assertNotIn("script-src", csp)
+                self.assertNotIn("default-src", csp)
+
+    def test_admin_staff_and_login_pages_keep_xfo_deny(self):
+        from django.contrib.auth import get_user_model
+
+        for url in ("/admin/login/", reverse("login")):
+            with self.subTest(url=url, auth=False):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    response.headers.get("X-Frame-Options"), "DENY"
+                )
+                self.assertNotIn("Content-Security-Policy", response.headers)
+
+        User = get_user_model()
+        user = User.objects.create_superuser(
+            username="admin-frame-test",
+            email="admin@example.com",
+            password="test-password-123",
+        )
+        self.client.force_login(user)
+
+        for url in ("/admin/", reverse("orders:staff_orders")):
+            with self.subTest(url=url, auth=True):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    response.headers.get("X-Frame-Options"), "DENY"
+                )
+                self.assertNotIn("Content-Security-Policy", response.headers)
+
+    def test_non_html_non_200_and_confirmation_keep_xfo_deny(self):
+        for url in (
+            reverse("robots"),
+            "/net-takoy-stranicy-404/",
+            reverse("orders:confirmation"),
+        ):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(
+                    response.headers.get("X-Frame-Options"), "DENY"
+                )
+                self.assertNotIn("Content-Security-Policy", response.headers)
 
 
 class OfflinePointsPageTests(TestCase):

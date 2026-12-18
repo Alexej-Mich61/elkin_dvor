@@ -105,6 +105,7 @@ DEBUG=False ALLOWED_HOSTS=example.com venv/Scripts/python.exe manage.py check --
 - Корзина сессионная: в сессии только `{variant_id: quantity}` и код промокода; логика — в `cart/services.py`, views тонкие.
 - Стили править только в `theme/static_src/src/styles.css`; собранный `theme/static/css/dist/styles.css` не править вручную — пересобирать командой `npm --prefix theme/static_src run build`.
 - Кастомного user model нет (`auth_user`); новые зависимости и приложения — только с отдельным обоснованием.
+- На публичных страницах не должен стоять `X-Frame-Options` (иначе ломаются Вебвизор, карты и аналитика форм Метрики): показ в iframe разрешён через CSP `frame-ancestors` в `config/middleware.py`, `X-Frame-Options: DENY` сохранён только на служебных разделах и не-200/POST/не-HTML ответах.
 - Работа — по одному этапу ROADMAP, без незапрошенного крупного рефакторинга.
 
 ## Завершение итерации
