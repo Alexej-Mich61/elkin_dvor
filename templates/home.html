@@ -102,7 +102,47 @@
             </div>
         </section>
 
-        <!-- 3. Каталог: вкладки категорий (Alpine) + карусель товаров активной категории.
+        <!-- 3. Помощь менеджера: баннер img/manager.jpg без отступов от краёв секции,
+               вплотную к преимуществам сверху. На мобильном фото сверху, текст и
+               контакты снизу на фоне bg-moss; на десктопе текст с телефоном и
+               мессенджерами лежит на светлом участке баннера между ёлкой и менеджером
+               (выше её руки — lg:-translate-y-20 xl:-translate-y-16). Абзац на десктопе
+               выровнен влево с переносом перед «подберёте», чтобы строки не заезжали
+               на ветки ёлки слева -->
+        <section id="manager-help" class="container mx-auto scroll-mt-24 bg-base-100"
+                 aria-labelledby="manager-help-title">
+            <div class="relative overflow-hidden bg-moss text-cream lg:aspect-video lg:bg-transparent lg:text-pine-deep">
+                <img src="{% static 'img/manager.jpg' %}" alt="Менеджер «Ёлкиного двора» помогает выбрать живую ёлку"
+                     width="1280" height="720" loading="lazy"
+                     class="aspect-video w-full object-cover lg:absolute lg:inset-0 lg:h-full">
+                <div class="px-6 py-8 text-center sm:px-10 sm:py-10 lg:absolute lg:inset-y-0 lg:left-[31%] lg:flex lg:w-[41%] lg:flex-col lg:items-center lg:justify-center lg:p-0 lg:-translate-y-20 xl:left-[32%] xl:w-[38%] xl:-translate-y-16">
+                    <h2 id="manager-help-title" class="font-soyuz text-2xl font-black leading-tight sm:text-3xl lg:text-2xl xl:text-3xl">
+                        Хотите выбрать конкретное дерево <span class="font-sans text-2xl font-bold uppercase tracking-wide text-red-400 sm:text-3xl lg:text-2xl lg:text-primary xl:text-3xl">ONLINE</span>?
+                    </h2>
+                    <p class="mt-3 text-sm font-semibold leading-snug sm:text-base lg:text-left">
+                        Свяжитесь с нашим менеджером и вы вместе<br class="hidden lg:block"> подберёте идеальную ёлку!
+                    </p>
+                    <a href="tel:{{ SHOP_PHONE_TEL }}" aria-label="Позвонить: {{ SHOP_PHONE_DISPLAY }}"
+                       class="relative mt-10 inline-block leading-none transition hover:opacity-80">
+                        <img src="{% static 'img/text-decor.png' %}" alt="" width="242" height="72" aria-hidden="true"
+                             class="absolute left-1/2 top-1/2 h-auto max-w-none w-[min(270px,80vw)] -translate-x-1/2 -translate-y-1/2">
+                        <span class="relative whitespace-nowrap text-xl font-bold sm:text-2xl lg:text-xl xl:text-2xl">{{ SHOP_PHONE_DISPLAY }}</span>
+                    </a>
+                    <div class="mt-10 flex items-center justify-center gap-8">
+                        <a href="{{ SHOP_TELEGRAM_URL }}" target="_blank" rel="noopener" aria-label="Написать в Telegram"
+                           class="text-cream/90 transition hover:text-cream lg:text-moss lg:hover:text-primary">
+                            {% include 'includes/icon.html' with icon='telegram-solid' class_name='w-9 h-9' %}
+                        </a>
+                        <a href="{{ SHOP_MAX_URL }}" target="_blank" rel="noopener" aria-label="Написать в MAX"
+                           class="text-cream/90 transition hover:text-cream lg:text-moss lg:hover:text-primary">
+                            {% include 'includes/icon.html' with icon='max-solid' class_name='w-9 h-9' %}
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. Каталог: вкладки категорий (Alpine) + карусель товаров активной категории.
                Карусели листаются сами (productCarousel), стрелки — на десктопе.
                Без JS все панели видны подряд — контент остаётся доступным. -->
         {% if tree_categories %}
@@ -163,7 +203,7 @@
             </section>
         {% endif %}
 
-        <!-- 4. Популярные дополнения (подставки, украшения и т.п.) — тоже каруселью
+        <!-- 5. Популярные дополнения (подставки, украшения и т.п.) — тоже каруселью
                с автопрокруткой (productCarousel) -->
         {% if addon_products %}
             <section id="addons" class="container mx-auto px-4 bg-base-100">
@@ -196,7 +236,7 @@
             </section>
         {% endif %}
 
-        <!-- 5. Офлайн-точки: фоновое фото ёлочного рынка с затемнением
+        <!-- 6. Офлайн-точки: фоновое фото ёлочного рынка с затемнением
                фирменным #0d2c1a для читаемости светлого текста -->
         <section class="relative container mx-auto overflow-hidden px-4 text-cream" aria-label="Офлайн-точки продаж">
             <img src="{% static 'img/offline-840x420.webp' %}" alt="" width="840" height="420" loading="lazy"
@@ -213,7 +253,7 @@
             </div>
         </section>
 
-        <!-- 6. Контакты: фон как у преимуществ (#1A472A). Десктоп — две колонки:
+        <!-- 7. Контакты: фон как у преимуществ (#1A472A). Десктоп — две колонки:
                слева контакты (телефон в декоративном кольце, как ссылка «Заказать»),
                справа блок «Заказать звонок»; на мобильном порядок тот же —
                контакты первыми, звонок вторым -->

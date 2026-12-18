@@ -200,6 +200,40 @@ class PublicCatalogTests(TestCase):
         self.assertContains(response, "популярные дополнения")
         self.assertContains(response, "Подставка малая")
 
+    def test_home_manager_help_between_advantages_and_catalog(self):
+        addons = Category.objects.create(name="Подставки", is_addon=True)
+        stand = Product.objects.create(category=addons, name="Подставка малая")
+        ProductVariant.objects.create(
+            product=stand, size="до 2 м", price=Decimal("1500.00")
+        )
+
+        response = self.client.get(reverse("shop:home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="manager-help"')
+        self.assertContains(response, "img/manager.jpg")
+        self.assertContains(
+            response,
+            '<span class="font-sans text-2xl font-bold uppercase tracking-wide '
+            'text-red-400 sm:text-3xl lg:text-2xl lg:text-primary xl:text-3xl">'
+            "ONLINE</span>?",
+        )
+        self.assertContains(
+            response,
+            'Свяжитесь с нашим менеджером и вы вместе<br class="hidden lg:block">'
+            " подберёте идеальную ёлку!",
+        )
+
+        html = response.content.decode()
+        start = html.index('id="manager-help"')
+        catalog = html.index('id="catalog"')
+        self.assertLess(html.index('aria-label="Преимущества"'), start)
+        self.assertLess(start, catalog)
+        section = html[start:catalog]
+        self.assertIn('href="tel:+79185843434"', section)
+        self.assertIn("+7 (918) 584-34-34", section)
+        self.assertIn('href="https://t.me/ElkinDvor_official"', section)
+        self.assertIn('aria-label="Написать в MAX"', section)
+
     def test_home_carousels_have_autoscroll(self):
         # Карусели товаров главной подключены к Alpine-компоненту автопрокрутки.
         response = self.client.get(reverse("shop:home"))
