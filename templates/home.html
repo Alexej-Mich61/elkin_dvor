@@ -9,7 +9,8 @@
                баннер #9D0709 непрозрачный, прямые углы. Фото на десктопе прижато
                к левому краю контейнера (как фоновые блоки секций ниже), баннер
                заезжает на фото сильнее и опущен ниже центра -->
-        <section class="container mx-auto px-4 text-cream">
+        <section class="container mx-auto overflow-x-clip px-4 text-cream"
+                 x-data="promoQuiz()" @keydown.escape.window="if (quizOpen) closeQuiz()">
             <div>
                 <div class="grid lg:grid-cols-5 lg:items-start">
                     <!-- Текстовый блок: на мобильном первым, баннер на всю ширину,
@@ -22,7 +23,7 @@
                                  на десктопе колонка шириной с кольцо (240px): левые края
                                  надписи и кольца совпадают. Ширину менять в двух местах -->
                             <div class="contents text-center lg:block lg:w-[240px]">
-                                <p class="font-marck mb-6 text-center text-3xl sm:text-4xl lg:-mt-10 lg:mb-16 lg:whitespace-nowrap lg:text-left">Привезем домой бесплатно!</p>
+                                <p class="hero-slogan-pulse font-marck mb-6 origin-center text-center text-3xl sm:text-4xl lg:-mt-10 lg:mb-16 lg:origin-left lg:whitespace-nowrap lg:text-left">Привезем домой бесплатно!</p>
                                 <!-- Десктоп: ссылка на каталог с декоративным кольцом -->
                                 <a href="#catalog" class="relative mb-12 hidden leading-none lg:inline-block">
                                     <img src="{% static 'img/text-decor.png' %}" alt="" width="242" height="72" aria-hidden="true"
@@ -30,7 +31,7 @@
                                     <span class="relative text-4xl font-bold">Выбрать</span>
                                 </a>
                             </div>
-                            <div class="w-full bg-wine px-6 py-8 text-white shadow-2xl sm:px-10 sm:py-10">
+                            <div class="relative w-full bg-wine px-6 py-8 text-white shadow-2xl sm:px-10 sm:py-10">
                                 <h1 class="font-soyuz text-4xl font-black leading-[1.05] sm:text-5xl lg:text-6xl">
                                     Живые ёлки, сосны и&nbsp;пихты
                                 </h1>
@@ -39,6 +40,20 @@
                                     <li>Бесплатная доставка</li>
                                     <li>Оплата при получении</li>
                                 </ul>
+                                <!-- Парящая коробка в районе правого нижнего угла баннера:
+                                     открывает модальное окно викторины «Секретный промокод» -->
+                                <button type="button" x-ref="quizButton" @click="openQuiz()"
+                                        aria-label="Игра «Секретный промокод»"
+                                        class="group absolute -bottom-10 right-1 z-20 cursor-pointer rounded-full outline-none focus-visible:ring-4 focus-visible:ring-accent sm:-bottom-12 sm:right-2 lg:-right-6 xl:-right-10">
+                                    <span class="promo-quiz-float block">
+                                        <img src="{% static 'img/box/box_256.png' %}" alt="" width="256" height="256"
+                                             class="h-32 w-32 drop-shadow-[0_14px_16px_rgba(0,0,0,0.35)] transition-transform duration-300 group-hover:scale-110 sm:h-36 sm:w-36 lg:h-44 lg:w-44 xl:h-48 xl:w-48">
+                                    </span>
+                                    <span aria-hidden="true"
+                                          class="invisible pointer-events-none absolute bottom-full right-0 z-30 mb-1 w-max whitespace-nowrap rounded-xl bg-pine-deep px-3 py-1.5 text-xs font-semibold leading-snug text-cream opacity-0 shadow-xl transition group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 sm:text-sm">
+                                        Игра «Секретный промокод»
+                                    </span>
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -63,6 +78,9 @@
                     </div>
                 </div>
             </div>
+            <!-- Модальное окно викторины (открывается кнопкой-коробкой в баннере выше);
+                 находится в общей Alpine-области hero-секции, само окно — fixed поверх страницы -->
+            {% include 'includes/promo_quiz.html' %}
         </section>
 
         <!-- 2. Преимущества: фон как у подвала (#1A472A), секция с отступами
@@ -102,12 +120,8 @@
             </div>
         </section>
 
-        <!-- 3. Викторина «Секретный промокод»: сразу под преимуществами,
-               модальное окно с вопросом и призом на Alpine.js -->
-        {% include 'includes/promo_quiz.html' %}
-
-        <!-- 4. Помощь менеджера: баннер img/manager.jpg без отступов от краёв секции,
-               вплотную к викторине сверху. На мобильном фото сверху, текст и
+        <!-- 3. Помощь менеджера: баннер img/manager.jpg без отступов от краёв секции,
+               сразу под преимуществами. На мобильном фото сверху, текст и
                контакты снизу на фоне bg-moss; на десктопе текст с телефоном и
                мессенджерами лежит на светлом участке баннера между ёлкой и менеджером
                (выше её руки — lg:-translate-y-20 xl:-translate-y-16). Абзац на десктопе
@@ -146,14 +160,18 @@
             </div>
         </section>
 
-        <!-- 5. Каталог: вкладки категорий (Alpine) + карусель товаров активной категории.
-               Карусели листаются сами (productCarousel), стрелки — на десктопе.
-               Без JS все панели видны подряд — контент остаётся доступным. -->
+        <!-- 4. Каталог: заголовок «Каталог», вкладки категорий (Alpine) + карусель
+               товаров активной категории. Карусели листаются сами (productCarousel),
+               стрелки — на десктопе. Без JS все панели видны подряд. -->
         {% if tree_categories %}
             <section id="catalog" class="container mx-auto scroll-mt-24 bg-base-100 px-4"
+                     aria-labelledby="catalog-title"
                      x-data="{ activeTab: '{{ tree_categories.0.slug }}' }">
                 <div class="pt-14">
-                    <div class="flex flex-wrap items-center justify-center gap-2 pb-4 md:gap-6">
+                    <h2 id="catalog-title" class="font-soyuz text-center text-4xl font-black leading-[1.05] text-moss sm:text-5xl lg:text-6xl">
+                        Каталог
+                    </h2>
+                    <div class="mt-6 flex flex-wrap items-center justify-center gap-2 pb-10 sm:mt-8 sm:pb-14 md:gap-6">
                         <div class="font-soyuz flex flex-wrap justify-center gap-x-8 gap-y-2 text-3xl font-black sm:text-4xl"
                              role="tablist" aria-label="Категории каталога">
                             {% for category in tree_categories %}
@@ -163,7 +181,8 @@
                                         @click="activeTab = '{{ category.slug }}'"
                                         class="relative pb-2 transition hover:text-primary"
                                         :class="activeTab === '{{ category.slug }}' ? 'text-primary' : 'text-base-content/30'">
-                                    {{ category.name|lower }}
+                                    <!-- Названия пульсируют по очереди раз в 10 с (задержка --pulse-index) -->
+                                    <span class="category-name-pulse inline-block" style="--pulse-index: {{ forloop.counter0 }}">{{ category.name|lower }}</span>
                                     <!-- Активная вкладка: линия-штрих вместо CSS-подчёркивания -->
                                     <img src="{% static 'img/line.png' %}" alt="" width="138" height="17" aria-hidden="true"
                                          class="absolute bottom-0 left-1/2 hidden h-auto w-full -translate-x-1/2"
@@ -181,7 +200,7 @@
                                  x-ref="track"
                                  class="flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth px-12 pb-4">
                                 {% for product in category.products.all %}
-                                    {% include 'partials/product_card.html' %}
+                                    {% include 'partials/product_card.html' with card_label='В карточку' %}
                                 {% endfor %}
                             </div>
                             <!-- Стрелки сбоку карусели, по центру фото товара -->
@@ -207,7 +226,7 @@
             </section>
         {% endif %}
 
-        <!-- 6. Популярные дополнения (подставки, украшения и т.п.) — тоже каруселью
+        <!-- 5. Популярные дополнения (подставки, украшения и т.п.) — тоже каруселью
                с автопрокруткой (productCarousel) -->
         {% if addon_products %}
             <section id="addons" class="container mx-auto px-4 bg-base-100">
@@ -221,7 +240,7 @@
                         <div x-ref="track"
                              class="mt-8 flex snap-x snap-mandatory gap-5 overflow-x-auto scroll-smooth px-12 pb-4">
                             {% for product in addon_products %}
-                                {% include 'partials/product_card.html' %}
+                                {% include 'partials/product_card.html' with card_label='В карточку' %}
                             {% endfor %}
                         </div>
                         <!-- Стрелки сбоку карусели, по центру фото товара -->
@@ -240,7 +259,7 @@
             </section>
         {% endif %}
 
-        <!-- 7. Офлайн-точки: фоновое фото ёлочного рынка с затемнением
+        <!-- 6. Офлайн-точки: фоновое фото ёлочного рынка с затемнением
                фирменным #0d2c1a для читаемости светлого текста -->
         <section class="relative container mx-auto overflow-hidden px-4 text-cream" aria-label="Офлайн-точки продаж">
             <img src="{% static 'img/offline-840x420.webp' %}" alt="" width="840" height="420" loading="lazy"
@@ -257,7 +276,7 @@
             </div>
         </section>
 
-        <!-- 8. Контакты: фон как у преимуществ (#1A472A). Десктоп — две колонки:
+        <!-- 7. Контакты: фон как у преимуществ (#1A472A). Десктоп — две колонки:
                слева контакты (телефон в декоративном кольце, как ссылка «Заказать»),
                справа блок «Заказать звонок»; на мобильном порядок тот же —
                контакты первыми, звонок вторым -->

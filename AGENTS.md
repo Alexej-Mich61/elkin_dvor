@@ -17,9 +17,10 @@
 контактах главной и карточке товара, модальная форма с HTMX, staff-страница
 «Звонки», письмо менеджеру через общую очередь), 10 (страница офлайн-точек
 продаж `/offline-points/` с картой Яндекса и секция со ссылкой на главной)
-и 11 (викторина «Секретный промокод» на главной: секция под преимуществами,
-модальное окно на Alpine.js с копированием кода, промокод «КОЗА» 20%
-создаётся миграцией `orders.0005_quiz_promo_code`).
+и 11 (викторина «Секретный промокод» на главной: модальное окно на Alpine.js
+с копированием кода, открывается по клику на парящую подарочную коробку в hero
+у правого нижнего угла красного баннера, промокод «КОЗА» 20% создаётся
+миграцией `orders.0005_quiz_promo_code`).
 Проект готов к публикации
 на Linux-сервере (gunicorn + whitenoise + nginx; развёртывание — readme.md).
 
@@ -52,6 +53,9 @@ manifest-хранилище при `DEBUG=False`); TLS и раздача `media/
 ```bash
 # установка зависимостей
 venv/Scripts/pip.exe install -r requirements.txt
+
+# однократная сборка Tailwind (production-режим, сканирует шаблоны корректно)
+npm --prefix theme/static_src run build
 
 # dev-режим: два терминала
 # терминал 1 — компилятор Tailwind в режиме watch
@@ -99,7 +103,7 @@ DEBUG=False ALLOWED_HOSTS=example.com venv/Scripts/python.exe manage.py check --
 - Цены, скидки и итоги считаются только на сервере (`orders.services.calculate_totals`); суммы из браузера не доверенные.
 - Почта уходит только через очередь `OutgoingEmail`; SMTP делает `manage.py send_order_emails`.
 - Корзина сессионная: в сессии только `{variant_id: quantity}` и код промокода; логика — в `cart/services.py`, views тонкие.
-- Стили править только в `theme/static_src/src/styles.css`; собранный `theme/static/css/dist/styles.css` не трогать.
+- Стили править только в `theme/static_src/src/styles.css`; собранный `theme/static/css/dist/styles.css` не править вручную — пересобирать командой `npm --prefix theme/static_src run build`.
 - Кастомного user model нет (`auth_user`); новые зависимости и приложения — только с отдельным обоснованием.
 - Работа — по одному этапу ROADMAP, без незапрошенного крупного рефакторинга.
 

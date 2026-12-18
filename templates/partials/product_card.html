@@ -21,6 +21,6 @@
         {% endif %}
         <p class="mt-1 text-sm font-bold text-base-content/80">{% product_sizes product %}</p>
         <p class="mt-2 text-lg font-black sm:text-xl">{% product_price_range product %}</p>
-        <p class="mt-1 font-extrabold text-primary">Заказать</p>
+        <p class="mt-1 font-extrabold text-primary">{{ card_label|default:'Заказать' }}</p>
     </a>
 </article>

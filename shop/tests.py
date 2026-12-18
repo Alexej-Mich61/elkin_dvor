@@ -240,6 +240,56 @@ class PublicCatalogTests(TestCase):
         self.assertContains(response, 'x-data="productCarousel"')
         self.assertContains(response, "js/product_carousel.js")
 
+    def test_home_catalog_heading_pulse_spacing_and_card_label(self):
+        second = Category.objects.create(name="Ели")
+        second_product = Product.objects.create(
+            category=second, name="Ель голубая"
+        )
+        ProductVariant.objects.create(
+            product=second_product, size="1,5 м", price=Decimal("4200.00")
+        )
+        addons = Category.objects.create(name="Подставки", is_addon=True)
+        addon_product = Product.objects.create(
+            category=addons, name="Подставка кованая"
+        )
+        ProductVariant.objects.create(
+            product=addon_product, size="стандарт", price=Decimal("1200.00")
+        )
+
+        response = self.client.get(reverse("shop:home"))
+        self.assertEqual(response.status_code, 200)
+
+        html = response.content.decode()
+        self.assertRegex(
+            html,
+            r'<h2[^>]*id="catalog-title"[^>]*>\s*Каталог\s*</h2>',
+        )
+        self.assertContains(response, "category-name-pulse")
+        self.assertContains(response, 'style="--pulse-index: 0"')
+        self.assertContains(response, 'style="--pulse-index: 1"')
+        self.assertContains(response, "pb-10")
+        self.assertContains(response, "sm:pb-14")
+
+        # Заголовок выше вкладок категорий, вкладки — выше карусели.
+        catalog_start = html.index('id="catalog"')
+        heading = html.index('id="catalog-title"')
+        tablist = html.index('role="tablist"')
+        panel = html.index('id="panel-')
+        self.assertLess(catalog_start, heading)
+        self.assertLess(heading, tablist)
+        self.assertLess(tablist, panel)
+
+        # В каруселях главной подпись «В карточку», на странице категории — прежняя.
+        addons_end = html.index('id="addons"')
+        self.assertIn(">В карточку</p>", html[panel:addons_end])
+        addons_section = html[addons_end:]
+        self.assertIn(">В карточку</p>", addons_section)
+        category_response = self.client.get(
+            reverse("shop:category", kwargs={"category_slug": self.category.slug})
+        )
+        self.assertContains(category_response, ">Заказать</p>")
+        self.assertNotContains(category_response, ">В карточку</p>")
+
     def test_category_page_by_slug(self):
         response = self.client.get(
             reverse("shop:category", kwargs={"category_slug": self.category.slug})
@@ -518,28 +568,33 @@ class OfflinePointsPageTests(TestCase):
 
 
 class PromoQuizSectionTests(TestCase):
-    """Секция викторины «Секретный промокод» и её модальное окно на главной."""
+    """Парящая коробка в hero и модальное окно викторины «Секретный промокод»."""
 
-    def test_quiz_section_between_advantages_and_manager_help(self):
+    def test_floating_box_in_hero_and_quiz_section_removed(self):
         response = self.client.get(reverse("shop:home"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'id="secret-promo"')
-        self.assertContains(response, "img/secret_promo_code.jpg")
-        self.assertContains(response, "Секретный промокод")
-        self.assertContains(
-            response, "Поиграем? Приз - промокод со скидкой на любую покупку!"
-        )
-        self.assertContains(response, "Хочу скидку!")
+        self.assertNotContains(response, 'id="secret-promo"')
+        self.assertNotContains(response, "img/secret_promo_code.jpg")
+        self.assertNotContains(response, "Хочу скидку!")
+
+        self.assertContains(response, "img/box/box_256.png")
+        self.assertContains(response, 'x-ref="quizButton"')
+        self.assertContains(response, '@click="openQuiz()"')
+        self.assertContains(response, "promo-quiz-float")
+        self.assertContains(response, "Игра «Секретный промокод»")
 
         html = response.content.decode()
+        box = html.index("img/box/box_256.png")
         advantages = html.index('aria-label="Преимущества"')
-        quiz = html.index('id="secret-promo"')
         manager = html.index('id="manager-help"')
-        self.assertLess(advantages, quiz)
-        self.assertLess(quiz, manager)
+        self.assertLess(box, advantages)
+        self.assertLess(advantages, manager)
 
     def test_quiz_modal_contains_question_answers_and_promo_code(self):
         response = self.client.get(reverse("shop:home"))
+        self.assertContains(
+            response, "Поиграем? Приз - промокод со скидкой на любую покупку!"
+        )
         self.assertContains(
             response,
             "Какое из представленных животных является символом наступающего 2027 года?",
@@ -551,7 +606,13 @@ class PromoQuizSectionTests(TestCase):
         self.assertContains(response, "chooseAnimal('cat')")
         self.assertContains(response, "chooseAnimal('red_goat')")
         self.assertContains(response, "Упс, не угадали, попробуйте ещё раз!")
-        self.assertContains(response, "Поздравляем, вы угадали!")
+        self.assertContains(response, "Ура! Вы угадали!")
+        self.assertNotContains(response, "Поздравляем, вы угадали!")
+        self.assertRegex(
+            response.content.decode(),
+            r"<strong[^>]*>скидка 20%</strong>",
+        )
+        self.assertContains(response, "launchConfetti()")
         self.assertContains(response, "КОЗА")
         self.assertContains(response, "copyPromoCode()")
         self.assertContains(
