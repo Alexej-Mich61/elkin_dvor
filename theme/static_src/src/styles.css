@@ -155,6 +155,30 @@
   }
 }
 
+/* Плавающая панель контактов на десктопе (lg+): у правой границы контейнера
+   секций (.container: max-width 64/80/96rem) с отступом 8px, как на мобильных.
+   Сбрасываем базовые left-3/4 и -translate-x-1/2 (в Tailwind 4 это свойство translate).
+   В расчёте 100%, а не 100vw: fixed отсчитывается от области без полосы прокрутки. */
+@media (min-width: 64rem) {
+  .contacts-bar {
+    left: auto;
+    right: calc((100% - 64rem) / 2 + 0.5rem);
+    translate: none;
+  }
+}
+
+@media (min-width: 80rem) {
+  .contacts-bar {
+    right: calc((100% - 80rem) / 2 + 0.5rem);
+  }
+}
+
+@media (min-width: 96rem) {
+  .contacts-bar {
+    right: calc((100% - 96rem) / 2 + 0.5rem);
+  }
+}
+
 /**
   * A catch-all path to Django template files, JavaScript, and Python files
   * that contain Tailwind CSS classes and will be scanned by Tailwind to generate the final CSS file.

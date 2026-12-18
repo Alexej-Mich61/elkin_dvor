@@ -240,6 +240,12 @@ class PublicCatalogTests(TestCase):
         self.assertContains(response, 'x-data="productCarousel"')
         self.assertContains(response, "js/product_carousel.js")
 
+    def test_floating_contacts_bar_desktop_position_class(self):
+        response = self.client.get(reverse("shop:home"))
+        self.assertContains(response, "contacts-bar")
+        self.assertContains(response, "left-3/4")
+        self.assertContains(response, 'aria-label="Быстрые контакты"')
+
     def test_home_catalog_heading_pulse_spacing_and_card_label(self):
         second = Category.objects.create(name="Ели")
         second_product = Product.objects.create(
