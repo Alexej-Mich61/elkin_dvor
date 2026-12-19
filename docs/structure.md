@@ -209,6 +209,12 @@
     каруселей товаров на главной (ping-pong по одной карточке раз в 4 с, пауза
     при касании/колесе/наведении, отключена при prefers-reduced-motion);
     подключается обычным script в конце `home.html` — до старта Alpine.
+  - `js/hero_snow.js` — снегопад в hero-секции главной: рисует хлопья на
+    `<canvas data-hero-snow>` (объявлен первым в hero-секции `home.html`:
+    поверх фона и видео, под текстом баннера). requestAnimationFrame
+    с IntersectionObserver-паузой вне экрана, DPR ≤ 2, число хлопьев — от
+    площади hero (потолок 140), при prefers-reduced-motion не запускается;
+    обычный script в конце `home.html`.
 - `scripts/demo_catalog.py` — ручной дозапуск демо-товаров (идемпотентный; не часть бизнес-логики).
 - `scripts/demo_promos.py` — ручной дозапуск демо-промокодов (идемпотентный, `get_or_create`).
 - `ROADMAP.md` — план разработки и статусы этапов.

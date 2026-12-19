@@ -9,8 +9,13 @@
                баннер #9D0709 непрозрачный, прямые углы. Фото на десктопе прижато
                к левому краю контейнера (как фоновые блоки секций ниже), баннер
                заезжает на фото сильнее и опущен ниже центра -->
-        <section class="container mx-auto overflow-x-clip px-4 text-cream"
+        <section class="container relative mx-auto overflow-x-clip px-4 text-cream"
                  x-data="promoQuiz()" @keydown.escape.window="if (quizOpen) closeQuiz()">
+            <!-- Снегопад: canvas поверх фона и видео, под текстом баннера —
+                 у колонки с текстом z-10 и она идёт в DOM позже, значит ложится
+                 выше. Рисует static/js/hero_snow.js; без JS канвас пуст -->
+            <canvas data-hero-snow aria-hidden="true"
+                    class="pointer-events-none absolute inset-0 z-10"></canvas>
             <div>
                 <div class="grid lg:grid-cols-5 lg:items-start">
                     <!-- Текстовый блок: на мобильном первым, баннер на всю ширину,
@@ -327,4 +332,6 @@
          при разборе body, до deferred Alpine из head, — регистрация компонента
          по alpine:init успевает до старта Alpine -->
     <script src="{% static 'js/product_carousel.js' %}"></script>
+    <!-- Снегопад в hero-секции (canvas объявлен в начале секции) -->
+    <script src="{% static 'js/hero_snow.js' %}"></script>
 {% endblock %}
